@@ -1,34 +1,52 @@
-# RE:ZERO
+# Quire
 
-> **This project is being rebuilt as Quire**, an AI-native platform for interactive documents. See [docs/SPEC.md](docs/SPEC.md) for the product, [docs/DESIGN.md](docs/DESIGN.md) for the design system and [AGENTS.md](AGENTS.md) for how to contribute. The rest of this README describes the current RE:ZERO code.
+**Quire is an AI-native home for interactive documents.** Put your sources in a Vault, build docs from them block by block, and ask questions about them in the margin.
 
-A lightweight, workspace-based AI Interface, RE:ZERO sits in between a chatbot (think ChatGPT, Gemini) and a full-fledged research tool (think Gemini Notebook).
+Quire is built for reading first. A doc should feel like a well-formatted Claude response, not a database page: one calm column, with rich text, images and live HTML widgets. Students use it to turn course material into study guides. Developers use it to keep specs, progress and repository docs in one place.
 
-## Features
+> **Status: being rebuilt.** This repository started as **RE:ZERO**, a workspace-based chat and RAG app, and is now becoming Quire. The product and design are settled (see the documents below), but most of the running code is still RE:ZERO. The setup instructions further down describe that code.
 
-- Standard chat interface
-- Files tab to keep all workspace files in one place
-- RAG pipeline that pulls relevant context from uploaded files
-- Clips: Stored, editable chat messages for quick reference
-- Notes: Follow-up conversations opened in a sidebar that links to text from chat messages
+## How Quire works
 
-## Architecture
+- **Workspaces** hold your docs, your Vault and your settings.
+- **Vault:** PDFs, slides, URLs, images and GitHub repos. A repo can be a *source* (synced, cited and checked for staleness) or a *link only*.
+- **Docs** are built from blocks: flowing text, images, and widgets (built-in or generated). They open in read mode; editing is a toggle.
+- **Compose** is the AI that writes. It creates and reorganizes docs, but every change arrives as a diff you accept or reject.
+- **Ask** is the AI that explains. Highlight text, ask in the margin, and promote a good answer into the doc. Threads are temporary unless you keep them.
+- **Lens** shows the trust layer on demand: where each passage came from, which sections may be out of date because a source changed, and every thread.
+- **The doc dial:** there's no sidebar. Hover the Docs icon and turn a circular dial to switch between docs.
 
-Below are some key architectural decisions and implementations.
+## Documentation
 
-- **User Creation**: Authentication is implemented using Clerk. However, we store additional user data in our database that needs to be synced up with Clerk. In particular, we need to know when a user is created. So we decided to set up a webhook in clerk that calls an endpoint in our API which then stores the user data in our PostgreSQL database.
+| Document | Contents |
+|---|---|
+| [docs/SPEC.md](docs/SPEC.md) | Product spec: concepts, behaviour, decisions and open questions |
+| [docs/DESIGN.md](docs/DESIGN.md) | Design system: tokens, typography, components, logo, accessibility |
+| [docs/mockups/](docs/mockups/README.md) | Reference screens for the v1 UI |
+| [AGENTS.md](AGENTS.md) | How to contribute: TDD, definition of done, conventions, git and PR rules |
+| [frontend/AGENTS.md](frontend/AGENTS.md) | Frontend specifics: Next.js 16, Tailwind v4, applying the design system |
 
-- **File Uploads**: Files are uploaded to S3 from the frontend via Presigned URLs. Upon completion of the upload, the frontend notifies the backend. In the background, the backend then retrieves the files, chunks them and uses the Gemini API to generate embeddings for each chunk and store the embedding and metadata accordingly with PostgresQL and pgvector. All of this is done in the background via FastAPI background tasks.
+## Stack
 
-- **RAG**: When a user sends a message, the message is converted to an embedding, after which we use cosine distance to find the 5 most related chunks. These chunks are attached, in a addition to the last 5 messages in the chat, to the prompt before being sent to a Gemini 3.6 flash model via the Gemini API.
+| | Today (RE:ZERO) | Planned for Quire |
+|---|---|---|
+| Frontend | Next.js 16, React 19, Tailwind v4, TanStack Query | Same, styled with the Quire design system |
+| Backend | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 | FastAPI or Next.js route handlers (undecided), same data stores |
+| Auth | Clerk | Better Auth or Auth.js with Google sign-in |
+| AI | Google Gemini | Claude API, bring your own key |
 
-- **Chat Creation**: A new chat is created by sending a prompt in the new chat tab. After the backend completes the creation of a new chat, it sends back the chat ID after which the page redirects to the chat's dedicated page with the prompt attached in the URL. The prompt is then sent again to the backend and the prompt is removed from the URL.
+## Current implementation (RE:ZERO)
 
-- **State Management**: State is managed using Tanstack-Query so that refetches are only made when data changes.
+These pieces exist today. Some will carry over into Quire's Vault.
 
-- **Response Streaming**: When the message is sent, the response is streamed back to the frontend using server sent events. As the data arrives, we update the query cache. When displayed, we complete the markdown closing brackets if the markdown is only partially complete. Once the response stream is complete, we fetch the clean markdown.
+- **File uploads:** the frontend uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
+- **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.
+- **Streaming:** responses stream over server-sent events into the TanStack Query cache. Unfinished markdown is closed on the fly while rendering.
+- **Users:** a Clerk webhook copies new users into the database. (This goes away when Clerk is replaced.)
 
-## Prerequisites
+## Running the current code
+
+### Prerequisites
 
 Install the following before starting the application:
 
@@ -39,13 +57,13 @@ Install the following before starting the application:
 - A Clerk application
 - A Google Gemini API key
 
-## Setup
+### Setup
 
 Choose the instructions for your operating system. The environment variable names and application commands are the same on every platform.
 
-### 1. Install dependencies
+#### 1. Install dependencies
 
-#### Windows
+##### Windows
 
 Create the backend virtual environment and install its dependencies:
 
@@ -63,7 +81,7 @@ cd frontend
 npm install
 ```
 
-#### macOS and Linux
+##### macOS and Linux
 
 From the repository root, create the backend virtual environment and install its dependencies:
 
@@ -81,7 +99,7 @@ cd frontend
 npm install
 ```
 
-### 2. Configure PostgreSQL and backend services
+#### 2. Configure PostgreSQL and backend services
 
 Create a PostgreSQL database named `rezero` and enable `pgvector`.
 
@@ -145,7 +163,7 @@ source .venv/bin/activate
 alembic upgrade head
 ```
 
-### 3. Configure the frontend
+#### 3. Configure the frontend
 
 Create [frontend/.env.local](frontend/.env.local):
 
@@ -156,7 +174,7 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 
 Use the Clerk keys from the same Clerk application. Configure a Clerk webhook to call the backend user webhook endpoint if user synchronization is enabled.
 
-## Run locally
+### Run locally
 
 Start the backend in one terminal on Windows:
 
@@ -183,7 +201,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). The backend API and interactive documentation are available at [http://localhost:8000/docs](http://localhost:8000/docs).
 
-## Troubleshooting
+### Troubleshooting
 
 If the backend cannot connect to PostgreSQL, verify that PostgreSQL is running, the `rezero` database exists, the `DATABASE_URL` in [backend/.env](backend/.env) is correct, and the `vector` extension is enabled.
 

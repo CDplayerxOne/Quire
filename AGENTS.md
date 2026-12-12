@@ -13,7 +13,7 @@ Read these before you start:
 | [docs/SPEC.md](docs/SPEC.md) | Product decisions: concepts, the two AIs (Compose and Ask), widgets, collaboration, open questions. **This is the source of truth for behaviour.** |
 | [docs/DESIGN.md](docs/DESIGN.md) | Design system: tokens, typography, components, the doc dial, logo, accessibility. **This is the source of truth for UI.** |
 | [docs/mockups/](docs/mockups/README.md) | Reference screens exported from the design canvas. Examples, not code. |
-| [frontend/AGENTS.md](frontend/AGENTS.md) | Next.js rules. This is **Next.js 16**: read `node_modules/next/dist/docs/` before writing frontend code. |
+| [frontend/AGENTS.md](frontend/AGENTS.md) | Frontend specifics. This is **Next.js 16**: read `node_modules/next/dist/docs/` before writing frontend code. Also covers Tailwind v4, applying the design system, and the frontend test setup. |
 
 If a request conflicts with SPEC.md or DESIGN.md, say so and ask rather than silently diverging. If you and the user agree on a change, update the doc in the same PR.
 

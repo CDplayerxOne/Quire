@@ -7,3 +7,48 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- Keep the managed block above exactly as it is. `next dev` checks for it and rewrites this file (and creates a CLAUDE.md) if it's missing or changed. Write frontend notes below it. -->
+
+# Frontend notes
+
+The project-wide rules are in the root [AGENTS.md](../AGENTS.md): read it first. It covers TDD, the definition of done, git/PR rules (no AI attribution) and security. This file only adds what's specific to `frontend/`.
+
+## Stack
+
+- **Next.js 16** (App Router) and **React 19**. Read the bundled docs mentioned above before using any Next.js API; in particular, request middleware lives in `src/proxy.ts`.
+- **Tailwind CSS v4**. It's configured in CSS (`src/app/globals.css` with `@theme`); there's no `tailwind.config.js`.
+- **TanStack Query** for server state (`src/components/providers/ReactQueryProvider.tsx`).
+- **shadcn/ui**-style primitives in `src/components/ui`, with `cn()` in `src/lib/utils.ts`. Icons come from **lucide-react**.
+- Path alias: `@/*` → `src/*`. TypeScript runs in `strict` mode.
+
+## Legacy code to replace, not extend
+
+`@clerk/nextjs` (in `layout.tsx`, `proxy.ts`, and the sign-in/sign-up routes), the chat/clips/files routes under `src/app/workspace/[id]`, the Geist fonts and the default colours in `globals.css` all belong to RE:ZERO. Replace them as Quire features land. Don't add new code that depends on them.
+
+## Applying the design system
+
+[docs/DESIGN.md](../docs/DESIGN.md) is the spec and [docs/mockups/](../docs/mockups/README.md) are the reference screens.
+
+- Define the `--q-*` tokens from DESIGN.md as CSS variables in `globals.css`: dark on `:root`, light on `[data-theme="light"]`. Map them into Tailwind with `@theme` so components use classes like `bg-ground`, `text-muted` and `border-line`. **No hex values in components.**
+- Load **Instrument Sans** (variable `wdth` and `wght`) and **JetBrains Mono** with `next/font/google`, and expose them as `--font-sans` / `--font-mono`. Headings use `font-stretch` 85–88%.
+- Logo: use the files in [docs/design/](../docs/design/). Copy what you need into `public/` or build an inline SVG component from them.
+- Build shared pieces (rail, top bar, doc dial, section markers, buttons, chips, thread card, diff block) as components in `src/components/`, and reuse them instead of restyling inline.
+- Before a UI PR, check: dark and light themes, keyboard-only use (focus ring visible), phone width, and `prefers-reduced-motion`.
+
+## Testing
+
+Tooling isn't installed yet. The first feature PR adds it (see the root AGENTS.md). Expected setup:
+
+- **Vitest + React Testing Library** (jsdom). Put tests next to their code as `*.test.ts(x)`. Query by role and label, not test IDs or classes.
+- **Playwright** for main user flows, in `e2e/`.
+- Mock the backend at the network boundary (for example with MSW), never by stubbing TanStack Query.
+- Scripts to add: `npm test` (Vitest), `npm run test:e2e` (Playwright), `npm run typecheck` (`tsc --noEmit`).
+
+## Commands
+
+```bash
+npm run dev      # http://localhost:3000 (backend expected at NEXT_PUBLIC_API_URL)
+npm run lint
+npm run build
+```
