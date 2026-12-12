@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quire — Vault</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#000000}
+a{color:#FFFFFF;text-decoration-color:#5A5A5A;text-underline-offset:3px}a:hover{color:#D4D4D4}
+.ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid #6E7BFF;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid #2E2E2E;border-radius:8px;background:transparent;font-size:13px;color:#D4D4D4}
+.pri{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border:0;border-radius:8px;background:#FFFFFF;font-size:13px;font-weight:600;color:#000000}
+.vt{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #262626;border-radius:12px;background:#0A0A0A}
+.vt th{font-size:12px;font-weight:500;color:#8A8A8A;text-align:left;padding:10px 16px;border-bottom:1px solid #262626;background:#141414}
+.vt td{font-size:13.5px;color:#D4D4D4;padding:12px 16px;border-bottom:1px solid #1F1F1F;vertical-align:middle}
+.vt tbody tr:last-child td,.vt tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="display: flex; min-height: 900px; background: #000000; font-family: 'Instrument Sans', system-ui, sans-serif; color: #FFFFFF">
+  <nav aria-label="Workspace" style="position: relative; flex: 0 0 64px; background: #000000; border-right: 1px solid #1F1F1F">
+    <div style="position: absolute; top: 18px; left: 17px"><svg viewBox="0 0 48 48" width="30" height="30" role="img" aria-label="Quire"><mask id="mvlogo" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="white"></rect><path d="M-4 0 H4 V20 L0 16.5 L-4 20 Z" transform="translate(25.95 24.95) rotate(-45)" fill="black" stroke="black" stroke-width="5.2" stroke-linejoin="round"></path></mask><circle cx="21" cy="20" r="13" fill="none" stroke="#FFFFFF" stroke-width="4" mask="url(#mvlogo)"></circle><path d="M-4 0 H4 V20 L0 16.5 L-4 20 Z" transform="translate(25.95 24.95) rotate(-45)" fill="#6E7BFF"></path></svg></div>
+    <div style="position: absolute; top: 400px; left: 10px; display: flex; flex-direction: column; gap: 8px"><button aria-label="Docs" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: transparent; color: #8A8A8A; display: flex; align-items: center; justify-content: center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg></button><button aria-label="Vault" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #262626; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"></path></svg></button></div>
+    <div style="position: absolute; top: 830px; left: 17px; width: 30px; height: 30px; border-radius: 50%; background: #262626; color: #FFFFFF; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center">CD</div>
+  </nav>
+  <main style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid #1A1A1A">
+      <button style="display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 600; color: #FFFFFF">CS 341 · Operating Systems <svg class="ico" viewBox="0 0 24 24" style="width: 14px; height: 14px; color: #8A8A8A" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+      <button class="btn" style="color: #FFFFFF"><span style="font-size: 16px; line-height: 1">+</span> New doc</button>
+      <div style="flex: 1; min-width: 120px; font-size: 13px; color: #8A8A8A; padding-left: 8px">Vault</div>
+      <button class="btn">Add URL</button>
+      <button class="btn">Connect repo</button>
+      <button class="pri">Upload files</button>
+    </div>
+    <div style="flex: 1; display: flex; flex-wrap: wrap">
+      <section style="flex: 999 1 560px; min-width: 0; padding: 40px 40px 60px; box-sizing: border-box">
+        <h1 style="font-size: 48px; line-height: 1.05; font-weight: 600; font-stretch: 85%; letter-spacing: -0.02em; color: #FFFFFF; margin: 0 0 14px; font-size: 40px; margin-bottom: 6px">Vault</h1>
+        <p style="margin: 0 0 24px; font-size: 15px; color: #A3A3A3">Everything your docs are built from. 9 sources.</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px"><button style="height: 30px; padding: 0 12px; border-radius: 15px; font-size: 13px; border: 0; background: #FFFFFF; color: #000000; font-weight: 600">All 9</button><button style="height: 30px; padding: 0 12px; border-radius: 15px; font-size: 13px; border: 1px solid #2E2E2E; background: transparent; color: #D4D4D4">Documents 3</button><button style="height: 30px; padding: 0 12px; border-radius: 15px; font-size: 13px; border: 1px solid #2E2E2E; background: transparent; color: #D4D4D4">Slides 2</button><button style="height: 30px; padding: 0 12px; border-radius: 15px; font-size: 13px; border: 1px solid #2E2E2E; background: transparent; color: #D4D4D4">Repos 2</button><button style="height: 30px; padding: 0 12px; border-radius: 15px; font-size: 13px; border: 1px solid #2E2E2E; background: transparent; color: #D4D4D4">Links 1</button><button style="height: 30px; padding: 0 12px; border-radius: 15px; font-size: 13px; border: 1px solid #2E2E2E; background: transparent; color: #D4D4D4">Images 1</button></div>
+        <div style="overflow-x: auto">
+          <table class="vt" style="width: 100%; min-width: 720px">
+            <thead><tr><th scope="col" style="width: 36%">Name</th><th scope="col" style="width: 18%">Kind</th><th scope="col" style="width: 26%">Status</th><th scope="col" style="width: 10%">Used in</th><th scope="col" style="width: 10%">Added</th></tr></thead>
+            <tbody><tr><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">Lecture 8 — Paging.pdf</th><td style="color: #A3A3A3">Slides</td><td style="color: #A3A3A3">Indexed</td><td>2 docs</td><td style="color: #A3A3A3">Nov 18</td></tr><tr><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">Lecture 9 — TLBs.pdf</th><td style="color: #A3A3A3">Slides</td><td style="color: #F2B35B"><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #F2B35B"></span>Updated. 1 doc may be stale</span></td><td>2 docs</td><td style="color: #A3A3A3">Nov 25</td></tr><tr><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">OSTEP ch. 18–20.pdf</th><td style="color: #A3A3A3">Document</td><td style="color: #A3A3A3">Indexed</td><td>3 docs</td><td style="color: #A3A3A3">Oct 2</td></tr><tr style="background: #11152E"><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">cs341-course/xv6-labs</th><td style="color: #A3A3A3">GitHub, source</td><td style="color: #FFFFFF">Synced 12 min ago</td><td>1 doc</td><td style="color: #A3A3A3">Oct 9</td></tr><tr><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">cs341-course/malloc-starter</th><td style="color: #A3A3A3">GitHub, link only</td><td style="color: #A3A3A3">Not indexed</td><td>—</td><td style="color: #A3A3A3">Nov 30</td></tr><tr><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">Midterm practice exam.pdf</th><td style="color: #A3A3A3">Document</td><td style="color: #FFFFFF">Indexing…</td><td>—</td><td style="color: #A3A3A3">Today</td></tr><tr><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">Course syllabus</th><td style="color: #A3A3A3">URL</td><td style="color: #A3A3A3">Indexed</td><td>1 doc</td><td style="color: #A3A3A3">Sep 4</td></tr><tr><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">Lecture 10 recording</th><td style="color: #A3A3A3">YouTube, link only</td><td style="color: #A3A3A3">Link only, no transcript</td><td>—</td><td style="color: #A3A3A3">Dec 2</td></tr><tr><th scope="row" style="text-align: left; font-weight: 500; font-size: 13.5px; color: #FFFFFF; padding: 12px 16px; border-bottom: 1px solid #1F1F1F">Whiteboard — page tables.jpg</th><td style="color: #A3A3A3">Image</td><td style="color: #A3A3A3">Indexed</td><td>1 doc</td><td style="color: #A3A3A3">Nov 20</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+      <aside aria-label="Source details" style="flex: 0 0 360px; padding: 28px 24px; box-sizing: border-box; border-left: 1px solid #1F1F1F; background: #0A0A0A; display: flex; flex-direction: column; gap: 20px">
+        <div><div style="font-size: 12px; color: #8A8A8A; margin-bottom: 4px">GitHub repository</div><div style="font-size: 20px; font-weight: 600; font-stretch: 88%">cs341-course/xv6-labs</div></div>
+        <fieldset style="border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px">
+          <legend style="font-size: 13px; font-weight: 600; margin-bottom: 10px">How Quire uses it</legend>
+          <label style="display: flex; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1.5px solid #6E7BFF; background: #11152E"><input type="radio" name="mode" checked style="margin-top: 3px; accent-color: #6E7BFF"><span><span style="display: block; font-size: 14px; font-weight: 600; color: #FFFFFF">Source</span><span style="display: block; font-size: 13px; line-height: 1.5; color: #A3A3A3">Syncs on every push. Docs can be built from it and cite it, and get a stale warning when the code they describe changes.</span></span></label>
+          <label style="display: flex; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid #2E2E2E"><input type="radio" name="mode" style="margin-top: 3px; accent-color: #6E7BFF"><span><span style="display: block; font-size: 14px; font-weight: 600; color: #FFFFFF">Link only</span><span style="display: block; font-size: 13px; line-height: 1.5; color: #A3A3A3">A reference you can mention and link to. Not indexed, never used as a source.</span></span></label>
+        </fieldset>
+        <div style="display: flex; flex-direction: column; gap: 10px; font-size: 13px"><div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #8A8A8A">Branch</span><span style="color: #D4D4D4; text-align: right">main</span></div><div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #8A8A8A">Paths</span><span style="color: #D4D4D4; text-align: right">kernel/, user/</span></div><div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #8A8A8A">Last commit</span><span style="color: #D4D4D4; text-align: right">“fix walk() for superpages”</span></div><div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #8A8A8A">Used in</span><span style="color: #D4D4D4; text-align: right"><a href="#">Lab 3 — Malloc Notes</a></span></div></div>
+        <button class="btn" style="align-self: flex-start; color: #FF8A8A; border-color: #3A1F1F">Remove from Vault</button>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

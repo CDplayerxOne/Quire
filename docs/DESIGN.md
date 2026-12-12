@@ -1,0 +1,196 @@
+# Quire design system
+
+This is the source of truth for how Quire looks and behaves. The product decisions behind it are in [SPEC.md](SPEC.md), and the visual reference screens are in [mockups/](mockups/README.md). If code and this document disagree, fix one of them in the same PR; don't let them drift.
+
+## Principles
+
+1. **Reading comes first.** A doc should read like a well-formatted Claude response: one calm column, no chrome competing with the text. Docs open in read mode.
+2. **Black and white do the work.** The interface is black, white and neutral greys. Colour is rare, so when it appears it means something.
+3. **The accent means "you are here".** Indigo marks the reader's position and selection, and nothing else (see [Accent](#accent)).
+4. **The trust layer stays hidden until asked for.** Citations, source tracing, staleness and threads appear on hover or in **Lens**, never permanently on the page.
+5. **One bold element per screen.** On most screens that's the content. The doc dial is the product's signature interaction; everything around it stays quiet.
+
+## Themes
+
+Dark is the default. Light ships alongside it. A warm "paper" theme (off-white page, serif reading type) may be added later as an optional theme; it is not designed yet.
+
+Implement themes as CSS custom properties on `:root` / `[data-theme]` and map them into Tailwind v4 with `@theme`. Components read tokens and never hard-code hex values.
+
+### Dark tokens (default)
+
+| Token | Value | Use |
+|---|---|---|
+| `--q-ground` | `#000000` | Page and rail background |
+| `--q-surface-1` | `#0A0A0A` | Side panels (Compose, Vault details), large inputs |
+| `--q-surface-2` | `#0D0D0D` | Widgets, thread cards |
+| `--q-surface-3` | `#141414` | Popovers, callouts, table headers |
+| `--q-surface-4` | `#1F1F1F` | Chat bubbles, small chips |
+| `--q-line-subtle` | `#1A1A1A` | Top-bar divider |
+| `--q-line` | `#262626` | Card and widget borders |
+| `--q-line-strong` | `#2E2E2E` | Button and input borders |
+| `--q-text` | `#FFFFFF` | Headings, primary text, labels on dark |
+| `--q-text-body` | `#D4D4D4` | Body copy in docs |
+| `--q-text-secondary` | `#A3A3A3` | Secondary text |
+| `--q-text-muted` | `#8A8A8A` | Meta lines, hints, inactive icons |
+| `--q-accent` | `#6E7BFF` | "You are here" (see below) |
+| `--q-accent-tint` | `#232A66` | Text selection, a thread's highlighted text |
+| `--q-accent-surface` | `#11152E` | Selected chip, row or option |
+
+### Light tokens
+
+| Token | Value |
+|---|---|
+| `--q-ground` | `#FFFFFF` |
+| `--q-surface-1` | `#FAFAFA` |
+| `--q-surface-3` | `#F5F5F5` |
+| `--q-line` | `#E5E5E5` |
+| `--q-line-strong` | `#D4D4D4` |
+| `--q-text` | `#000000` |
+| `--q-text-body` | `#262626` |
+| `--q-text-muted` | `#6B6B6B` |
+| `--q-accent` | `#4152F0` |
+
+The light theme has only been designed for the phone reading screen. Any light value missing here (tints, status colours) must be chosen and contrast-checked before use, then added to this table.
+
+### Status colours (dark)
+
+Status colours appear **only** in Lens, in diffs and in Vault statuses. Never use them for decoration.
+
+| Meaning | Text | Surface | Line |
+|---|---|---|---|
+| Possibly stale | `#F2B35B` | `#1C1508` | `#5A4520` |
+| Inserted (diff) | `#7EE2A8` | `#0F2A1C` | `#1F4D33` |
+| Deleted (diff) | `#FF8A8A` | `#2E1414` | `#B85A5A` (strike-through) |
+| Destructive action | `#FF8A8A` | none | `#3A1F1F` |
+
+## Accent
+
+Indigo (`--q-accent`) is used **only** for:
+
+- the ribbon in the logo
+- the dial's selection tick and the ring around the Docs icon when the dial is open
+- the current-section marker and reading-progress bar
+- text selection and the text a thread is about (`--q-accent-tint`)
+- selected chips, rows and options (`--q-accent-surface` with an accent border)
+- the hovered or focused citation, and focus rings
+- progress on whatever is happening right now (for example, the section being written during a streamed build)
+
+Main buttons are **not** indigo. The primary button is white on black (black on white in light), and the secondary button is an outline.
+
+## Typography
+
+- **Instrument Sans** (Google Fonts, variable `wdth` 75–100 and `wght` 400–700) for everything: interface and reading text.
+- **JetBrains Mono** for code, addresses and other literal values in content. Don't use it for decorative labels.
+- Headings use a condensed width (`font-stretch: 85–88%`) and slightly tight tracking. This is the main typographic signature.
+
+| Role | Size / line height | Weight | Width | Tracking |
+|---|---|---|---|---|
+| Doc title | 48 / 1.05 | 600 | 85% | -0.02em |
+| Section heading (h2) | 26 / 1.2 | 600 | 88% | -0.01em |
+| Body (reading) | 17.5 / 1.7 | 400 | 100% | 0 |
+| UI label / button | 13–14 | 400–600 | 100% | 0 |
+| Meta / hints | 12–13 | 400 | 100% | 0 |
+| Phone: title / h2 / body | 34 / 22 / 16.5 | 600 / 600 / 400 | 85% / 88% / 100% | |
+
+The reading column is at most **680px** wide (about 70 characters per line). Widgets may extend 40px past each side of the column.
+
+Use sentence case everywhere. No all-caps labels, and no eyebrow labels above headings.
+
+## Shape and spacing
+
+- Spacing is on a 4px grid. Common steps: 4, 8, 12, 16, 24, 32, 40, 64.
+- Radius encodes size: 8px for buttons and inputs, 10px for chips and small cards, 12px for callouts and diff blocks, 14px for widgets and thread cards, 16px for large tiles. Round (pill) for rail buttons and filter chips.
+- Avoid shadows. The only exceptions are floating layers (popovers, thread cards), which use `0 16px 40px rgba(0,0,0,0.6–0.7)`.
+- Icons: `lucide-react` (already a dependency), 20px, stroke 1.6. Use 14–16px inside buttons. Icon-only buttons need an `aria-label`.
+
+## Layout
+
+```
+┌────┬──────────────────────────────────────────────────────────────┐
+│logo│ CS 341 ▾  [+ New doc]   Current doc title      Lens Edit ▣   │ ← top bar, always visible
+│    ├──────────────────────────────────────────────────────────────┤
+│    │ ─ Why…          ┌──────── reading column ≤680px ─────┐       │
+│ ◉  │ ━ Splitting…    │ Title                              │       │ ← section markers (left)
+│ ▢  │ ─ The TLB       │ Body…                              │ [Ask] │ ← threads (right, Lens/Ask)
+│    │                 └────────────────────────────────────┘       │
+│ CD │                                                              │ [Compose panel 400px, optional]
+└────┴──────────────────────────────────────────────────────────────┘
+ rail: 64px, Docs/Vault centered vertically
+```
+
+- **There is no doc sidebar.** You switch docs with the dial.
+- Compose opens as a 400px right-hand panel. Section markers hide while it's open.
+- Threads take a 320px right-hand column when Lens is on or a thread is open.
+
+## Components
+
+### Rail
+64px wide, `--q-ground`, 1px right border `#1F1F1F`. The logo sits at the top (30px). **Docs** and **Vault** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom. Active button: `--q-surface-4`/`#262626` background with a white icon. Inactive: muted icon.
+
+### Top bar
+Always visible. Left to right: workspace switcher (name + chevron), **New doc** (outline button), the current location in muted text, then the actions for the current context (read mode: Lens, Edit toggle, Publish, Compose).
+
+### Doc dial (signature interaction)
+- Opens when you **hover** or **click** the Docs icon. On touch devices it opens on **tap** and turns with a **swipe**.
+- It's a semicircle centered on the Docs icon. Doc titles sit along the arc, rotated to follow it. The selected title is at 0°: 22px, weight 600, white. The others shrink and fade with distance (16 / 14.5 / 13.5 / 13px, opacity 0.7 / 0.45 / 0.28 / 0.16), with up to 4 visible on each side.
+- Mockup geometry: label radius 190px, 15° between titles, tick ring of radius 160px with ticks every 7.5°, a longer accent tick at 0°, and an accent ring (r = 30) around the Docs icon.
+- **Scrolling turns the dial** (throttle wheel input to about one step per 140ms; trackpads fire many events). **Clicking a title opens it.** Turning alone never opens a doc.
+- **Type to filter:** a filter box above the dial narrows it to matching titles. If nothing matches, say so plainly.
+- Closes when the pointer leaves the dial or you press **Esc**. Arrow keys turn it and **Enter** opens the selected doc.
+- The page behind dims (`rgba(0,0,0,0.82)`), but the top bar stays clear.
+- **Implementation note:** use a smaller radius than the mockup, or make the inside of the semicircle scrollable, so the dial fits on small screens. Verify it with 30+ docs.
+
+### Section markers
+A vertical list at the left of the reading area, one row per h2. Each row has a 2px bar (12px wide, `#3A3A3A`) and a 12px muted label. The current section gets a 24px accent bar and a white label. Clicking a row scrolls to that section.
+
+### Buttons
+- **Primary:** white background, black text, weight 600, 32px tall (44px for main calls to action), radius 8.
+- **Secondary:** transparent, 1px `--q-line-strong` border, `--q-text-body` text.
+- **Toggle on** (e.g. Lens on): white background, black text, with `aria-pressed="true"`.
+- **Destructive:** secondary style with destructive text and border.
+
+### Citations
+Superscript number, 11px, muted grey. On hover or focus it gets an accent background with black text, and opens a popover (`--q-surface-3`, radius 12) showing the source name and location, the excerpt, and an **Open in Vault** link.
+
+### Lens marks
+- Text traced to a source: dotted underline `#6B6B6B`, 1.5px thick, offset 5px.
+- Possibly stale section: stale surface, a 10px stale dot in the margin, a one-line explanation, and **See what changed** / **Propose update** buttons.
+- Thread count: an 18px white circle with a black number, in the left margin of the paragraph.
+- Orphaned threads: a dashed outline button in the thread column.
+
+### Thread card (Ask)
+`--q-surface-2`, radius 14. From top to bottom: a header (**Ask**, a **Keep** toggle, a close button), the quoted text in accent tint, the conversation, **Promote to callout** / **New doc** buttons, and a follow-up input. Below the card: "Temporary. Closing this thread discards it unless you keep it or promote it."
+
+### Diffs (Compose proposals)
+Each change is a block outlined 1.5px in the inserted-line colour, with a header ("Change 1: edit text") and **Reject** / **Accept** buttons. Text edits show inline: deleted text struck through in red, inserted text in green. A new block also gets a faint green surface. The top bar shows "N proposed changes" with **Reject all** / **Accept all**.
+
+### Widgets
+A container of `--q-surface-2` with a 1px `--q-line` border, radius 14 and padding 24px 28px. Widgets get the theme tokens injected as CSS variables (see SPEC §5) and must look native in both themes.
+
+### Vault table
+A plain `<table>` with `--q-surface-1` background, a `--q-surface-3` header row, 1px row dividers, and the selected row in `--q-accent-surface`. Status column: plain text, except "may be stale", which uses the stale colour with a dot.
+
+## Logo
+
+A ring with a ribbon bookmark tilted 45°. The ribbon is the Q's tail and cuts a gap into the ring where it crosses. Files are in [design/](design/):
+
+- `logo-on-dark.svg`: white ring, `#6E7BFF` ribbon
+- `logo-on-light.svg`: black ring, `#4152F0` ribbon
+- `logo-mono.svg`: one colour (`currentColor`), for favicons (16px) and single-colour uses
+
+Geometry (48×48 viewBox): ring centre (21, 20), radius 13, stroke 4. Ribbon 8 × 20 with a 3.5-unit fork, starting 7 units from the centre at 45° and rotated −45°. The gap around the ribbon is 2.6 units, made with a mask. Use thicker strokes at small sizes: 4.5 at 24px, 5.5 at 16px.
+
+Wordmark: lowercase **quire** in Instrument Sans 600, 85% width, −0.03em tracking. Show the lockup (mark + wordmark) only on sign-in and published pages; inside the app the mark is enough.
+
+## Motion
+
+Keep motion minimal and only in response to something the user did: the dial turning, panels opening, a diff being accepted. Don't animate on page load. Respect `prefers-reduced-motion`; with it on, the dial jumps instead of easing.
+
+## Accessibility
+
+- Text contrast is at least 4.5:1 (3:1 for 24px+). All the token pairs above pass on their intended backgrounds.
+- Focus ring: 2px `--q-accent` outline with a 2px offset on every interactive element.
+- Touch targets are at least 44px.
+- Use real `<button>`, `<a href>` and `<label>`/`<input>` elements, never clickable divs.
+- The dial must work fully from the keyboard and announce the selected doc (for example with a `listbox` and `aria-activedescendant`).
+- Colours that must be told apart (inserted vs deleted, stale) also differ in lightness and come with text or a symbol, not hue alone.

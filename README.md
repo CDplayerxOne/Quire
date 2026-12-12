@@ -1,5 +1,7 @@
 # RE:ZERO
 
+> **This project is being rebuilt as Quire**, an AI-native platform for interactive documents. See [docs/SPEC.md](docs/SPEC.md) for the product, [docs/DESIGN.md](docs/DESIGN.md) for the design system and [AGENTS.md](AGENTS.md) for how to contribute. The rest of this README describes the current RE:ZERO code.
+
 A lightweight, workspace-based AI Interface, RE:ZERO sits in between a chatbot (think ChatGPT, Gemini) and a full-fledged research tool (think Gemini Notebook).
 
 ## Features
