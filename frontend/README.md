@@ -50,3 +50,5 @@ npm run test:e2e
 ```
 
 Unit tests never touch the network or need real API keys.
+
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, the build and the Playwright tests on every pull request.
