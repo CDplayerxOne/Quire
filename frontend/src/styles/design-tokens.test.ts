@@ -145,6 +145,14 @@ describe("globals.css", () => {
     expect(themeDecls.get("--font-mono")).toMatch(/^var\(--font-jetbrains-mono\)/);
   });
 
+  it("reads colours in base rules from --q-* tokens so they follow any data-theme", () => {
+    // Tailwind resolves @theme's --color-* variables once, on :root, so a base rule
+    // using them would keep the root theme's colours inside a [data-theme] subtree.
+    const base = cssBlock(globalsCss, "@layer base");
+    expect(base).toMatch(/var\(--q-accent\)/);
+    expect(base).not.toMatch(/var\(--color-/);
+  });
+
   it("sets the colour scheme for each theme", () => {
     expect(rootDecls.size).toBeGreaterThan(0);
     expect(cssBlock(globalsCss, ":root")).toMatch(/color-scheme:\s*dark/);
