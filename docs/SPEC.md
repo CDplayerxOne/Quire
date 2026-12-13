@@ -109,17 +109,24 @@ The two never get mixed up, because each one is only *able* to do its own job.
 
 ## 9. Platform and implementation
 
-- **Auth:** Better Auth or Auth.js, with Google sign-in, to get away from Clerk lock-in.
+- **Auth:** Better Auth in Next.js, with Google sign-in, to get away from Clerk lock-in. FastAPI verifies the Better Auth session token.
+- **Backend:** keep FastAPI.
 - **AI:** Claude API instead of Gemini. **Bring your own key** for now; switch to quotas if Quire ships.
-- **Existing stack to evaluate:** Next.js, FastAPI, Postgres/pgvector, S3. The RAG and file pipeline can be reused for the Vault.
+- The RAG and file pipeline can be reused for the Vault.
 - The existing *Notes* feature (follow-up chats tied to highlighted text) is an early version of Ask threads.
 
 ## 10. Open questions
 
+### Decided (confirmed by Corey 2026-12-12)
+
+- [x] **Backend:** keep FastAPI.
+- [x] **Auth:** Better Auth runs in Next.js with Google sign-in. FastAPI verifies the Better Auth session token on each request.
+- [x] **Doc storage:** a doc is stored as block JSON. Text blocks hold markdown. Anchors (threads, citations, diffs) are stored as the quoted text plus its offsets and are re-found after edits. An anchor that can't be re-found becomes orphaned, as in §3.
+- [x] **Staleness:** detected by hashes of the source chunks content was built from. A changed or missing chunk hash marks that content as possibly stale.
+
+### Open
+
 - [ ] Workspace roles: per-workspace only, or per-doc sharing as well?
-- [ ] Doc storage format: block JSON plus markdown for text blocks? How do anchors survive edits?
-- [ ] Keep FastAPI, or move the backend into Next.js? (Better Auth is TypeScript-first.)
-- [ ] How staleness is detected: source-chunk hashes vs semantic diff.
 - [ ] Search and command palette scope.
 - [ ] Rate limiting and abuse protection for published docs that have AI turned on.
 
