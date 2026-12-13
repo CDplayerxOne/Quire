@@ -20,9 +20,7 @@ class User(UserBase, table=True):
     clerk_id: str | None = Field(default=None, index=True)
     email: str = Field(unique=True, index=True)
     username: str | None = Field(default=None, index=True)
-    created_at: str | None = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
+    created_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     workspaces: list["Workspace"] = Relationship(back_populates="user")
 
 
@@ -36,17 +34,11 @@ class WorkspaceCreate(WorkspaceBase):
 
 class Workspace(WorkspaceBase, table=True):
     id: int | None = Field(default=None, primary_key=True, index=True)
-    public_id: uuid.UUID | None = Field(
-        default_factory=uuid.uuid4, unique=True, index=True
-    )
+    public_id: uuid.UUID | None = Field(default_factory=uuid.uuid4, unique=True, index=True)
     user_id: int = Field(foreign_key="user.id", index=True)
     name: str = Field(index=True)
-    created_at: str | None = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
-    updated_at: str | None = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
+    created_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
+    updated_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     user: User = Relationship(back_populates="workspaces")
     files: list["File"] = Relationship(back_populates="workspace")
     chunks: list["Chunk"] = Relationship(back_populates="workspace")
@@ -64,20 +56,12 @@ class FileCreate(FileBase):
 
 class File(FileBase, table=True):
     id: int | None = Field(default=None, primary_key=True, index=True)
-    public_id: uuid.UUID | None = Field(
-        default_factory=uuid.uuid4, unique=True, index=True
-    )
-    workspace_id: int | None = Field(
-        default=None, foreign_key="workspace.id", index=True
-    )
+    public_id: uuid.UUID | None = Field(default_factory=uuid.uuid4, unique=True, index=True)
+    workspace_id: int | None = Field(default=None, foreign_key="workspace.id", index=True)
     filename: str = Field(index=True)
     file_type: str = Field(index=True)
-    created_at: str | None = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
-    updated_at: str | None = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
+    created_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
+    updated_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     workspace: Workspace = Relationship(back_populates="files")
     chunks: list["Chunk"] = Relationship(back_populates="file")
 
@@ -85,15 +69,11 @@ class File(FileBase, table=True):
 class Chunk(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True, index=True)
     file_id: int | None = Field(default=None, foreign_key="file.id", index=True)
-    workspace_id: int | None = Field(
-        default=None, foreign_key="workspace.id", index=True
-    )
+    workspace_id: int | None = Field(default=None, foreign_key="workspace.id", index=True)
     content: str
     page_number: int
     embedding: list[float] = Field(sa_column=Column(Vector(768)))
-    created_at: str | None = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
+    created_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     file: File = Relationship(back_populates="chunks")
     workspace: Workspace = Relationship(back_populates="chunks")
     __table_args__ = (
@@ -119,16 +99,10 @@ class ChatCreate(ChatBase):
 class Chat(ChatBase, table=True):
     id: int | None = Field(default=None, primary_key=True, index=True)
     workspace_id: int = Field(foreign_key="workspace.id", index=True)
-    public_id: uuid.UUID | None = Field(
-        default_factory=uuid.uuid4, unique=True, index=True
-    )
+    public_id: uuid.UUID | None = Field(default_factory=uuid.uuid4, unique=True, index=True)
     name: str = Field(index=True)
-    created_at: str | None = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
-    updated_at: str | None = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
+    created_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
+    updated_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     workspace: Workspace = Relationship(back_populates="chats")
     messages: list["Message"] = Relationship(back_populates="chat")
 
@@ -145,13 +119,9 @@ class MessageCreate(MessageBase):
 
 class Message(MessageBase, table=True):
     id: int = Field(default=None, primary_key=True, index=True)
-    public_id: uuid.UUID | None = Field(
-        default_factory=uuid.uuid4, unique=True, index=True
-    )
+    public_id: uuid.UUID | None = Field(default_factory=uuid.uuid4, unique=True, index=True)
     chat_id: int = Field(foreign_key="chat.id", index=True)
     role: str = Field(index=True)
     content: str
-    created_at: str = Field(
-        default_factory=lambda: datetime.now().isoformat(), index=True
-    )
+    created_at: str = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     chat: Chat = Relationship(back_populates="messages")

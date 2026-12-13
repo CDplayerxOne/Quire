@@ -36,14 +36,10 @@ def get_chats(
             return {"error": "Workspace not found"}
 
         if workspace.user_id != user_id:
-            return {
-                "error": "You do not have permission to view chats in this workspace"
-            }
+            return {"error": "You do not have permission to view chats in this workspace"}
 
         chats = session.exec(
-            select(Chat)
-            .where(Chat.workspace_id == workspace.id)
-            .order_by(desc(Chat.created_at))
+            select(Chat).where(Chat.workspace_id == workspace.id).order_by(desc(Chat.created_at))
         ).all()
 
         return {"chats": [{"id": chat.public_id, "name": chat.name} for chat in chats]}

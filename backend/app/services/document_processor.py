@@ -1,5 +1,6 @@
 import pymupdf
 
+
 def extract_text_from_pdf(file_stream: bytes) -> dict[int, str]:
     """
     Extracts text from a PDF file using PyMuPDF.
