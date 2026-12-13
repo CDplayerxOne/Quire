@@ -1,0 +1,65 @@
+import { Archive, FileText, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+import { Logo } from "@/components/brand/Logo";
+import { cn } from "@/lib/utils";
+
+export type RailPlace = "docs" | "vault";
+
+export interface RailProps {
+  /** The place the current page belongs to, or null when it's neither. */
+  active: RailPlace | null;
+  docsHref: string;
+  vaultHref: string;
+  /** Usually an AccountButton. */
+  account?: ReactNode;
+  className?: string;
+}
+
+const PLACES: { place: RailPlace; label: string; icon: LucideIcon }[] = [
+  { place: "docs", label: "Docs", icon: FileText },
+  { place: "vault", label: "Vault", icon: Archive },
+];
+
+/**
+ * The 64px workspace rail (DESIGN.md, Rail): logo at the top, Docs and Vault
+ * centred vertically, the account at the bottom. Which place is active comes in
+ * as a prop so the rail stays free of routing hooks.
+ */
+export function Rail({ active, docsHref, vaultHref, account, className }: RailProps) {
+  const hrefs: Record<RailPlace, string> = { docs: docsHref, vault: vaultHref };
+
+  return (
+    <nav
+      aria-label="Workspace"
+      className={cn(
+        "grid h-full w-16 grid-rows-[auto_1fr_auto] justify-items-center border-r border-line-subtle bg-ground py-[18px]",
+        className,
+      )}
+    >
+      <Logo size={30} />
+      <ul className="flex flex-col justify-center gap-2">
+        {PLACES.map(({ place, label, icon: Icon }) => {
+          const isActive = active === place;
+          return (
+            <li key={place}>
+              <Link
+                href={hrefs[place]}
+                aria-label={label}
+                aria-current={isActive ? "page" : undefined}
+                className={cn(
+                  "flex size-11 items-center justify-center rounded-full transition-colors",
+                  isActive ? "bg-surface-4 text-fg" : "text-muted hover:text-fg",
+                )}
+              >
+                <Icon aria-hidden="true" className="size-5" strokeWidth={1.6} />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      <div>{account}</div>
+    </nav>
+  );
+}

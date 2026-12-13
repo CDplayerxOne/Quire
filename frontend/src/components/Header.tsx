@@ -12,8 +12,8 @@ const hasValidClerkKey = Boolean(
 export default function Header() {
   const pathname = usePathname() ?? "";
 
-  // Hide header on workspace pages
-  if (pathname.startsWith("/workspace")) return null;
+  // Workspace pages and dev previews bring their own shell.
+  if (pathname.startsWith("/workspace") || pathname.startsWith("/dev")) return null;
 
   return (
     <header className="border-b bg-background/80 backdrop-blur">
