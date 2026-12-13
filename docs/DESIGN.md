@@ -133,7 +133,7 @@ Use sentence case everywhere. No all-caps labels, and no eyebrow labels above he
 ## Components
 
 ### Rail
-64px wide, `--q-ground`, 1px right border `#1F1F1F`. The logo sits at the top (30px). **Docs** and **Vault** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom. Active button: `--q-surface-4`/`#262626` background with a white icon. Inactive: muted icon.
+64px wide, `--q-ground`, 1px right border in `--q-line-subtle`. The logo sits at the top (30px). **Docs** and **Vault** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom. Active button: `--q-surface-4` background with a `--q-text` icon. Inactive: `--q-text-muted` icon.
 
 ### Top bar
 Always visible. Left to right: workspace switcher (name + chevron), **New doc** (outline button), the current location in muted text, then the actions for the current context (read mode: Lens, Edit toggle, Publish, Compose).
