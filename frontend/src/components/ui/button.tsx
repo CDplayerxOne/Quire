@@ -4,31 +4,45 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 
+// DESIGN.md, Buttons. Main buttons are never indigo: primary is the text colour on
+// the ground (white on black, black on white). The focus ring comes from the
+// global :focus-visible rule in globals.css.
+const variants = {
+  primary: "bg-fg font-semibold text-ground hover:bg-body",
+  secondary:
+    "border border-line-strong bg-transparent font-medium text-body hover:bg-surface-3 hover:text-fg",
+  ghost: "bg-transparent font-medium text-body hover:bg-surface-3 hover:text-fg",
+  destructive:
+    "border border-destructive-line bg-transparent font-medium text-destructive hover:bg-surface-3",
+};
+
+const sizes = {
+  default: "h-8 px-3",
+  // Main calls to action.
+  lg: "h-11 px-5",
+  // Icon-only: pass an aria-label.
+  icon: "size-11 rounded-full",
+};
+
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  // 44px touch targets on phones and touch screens, whatever the size.
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground shadow hover:bg-primary/90",
-        destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
-        outline:
-          "border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground",
-        secondary:
-          "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+        ...variants,
+        // RE:ZERO names, kept until the pages using them are replaced.
+        default: variants.primary,
+        outline: variants.secondary,
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-md px-3 text-xs",
-        lg: "h-10 rounded-md px-8",
-        icon: "h-9 w-9",
+        ...sizes,
+        // RE:ZERO name, kept until the pages using it are replaced.
+        sm: sizes.default,
       },
     },
     defaultVariants: {
-      variant: "default",
+      variant: "primary",
       size: "default",
     },
   },
