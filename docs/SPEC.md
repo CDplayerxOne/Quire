@@ -115,7 +115,7 @@ The two never get mixed up, because each one is only *able* to do its own job.
 - The RAG and file pipeline can be reused for the Vault.
 - The existing *Notes* feature (follow-up chats tied to highlighted text) is an early version of Ask threads.
 
-## 10. Open questions
+## 10. Decisions and open questions
 
 ### Decided (confirmed by Corey 2026-12-12)
 

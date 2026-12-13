@@ -48,7 +48,7 @@ These are open in SPEC.md §10. Don't settle them yourself in passing:
 
 - Workspace roles vs. per-doc sharing; search scope; rate limits for published docs.
 
-The backend, auth, doc storage and staleness choices are settled. See "Decided" in [SPEC.md §10](docs/SPEC.md#10-open-questions).
+The backend, auth, doc storage and staleness choices are settled. See "Decided" in [SPEC.md §10](docs/SPEC.md#10-decisions-and-open-questions).
 
 ## How we work
 
