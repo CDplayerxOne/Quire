@@ -115,8 +115,10 @@ test.describe("App shell at phone width", () => {
 
   test("keeps the open switcher on screen", async ({ page }) => {
     await page.goto("/dev/shell");
-    await page.getByRole("button", { name: "Preview workspace" }).click();
-    const list = page.getByRole("list");
+    const switcher = page.getByRole("button", { name: "Preview workspace" });
+    await switcher.click();
+    // The rail's links are a list too, so find the switcher's by its aria-controls.
+    const list = page.locator(`[id="${await switcher.getAttribute("aria-controls")}"]`);
     const b = await box(page, list);
     expect(b.x + b.width).toBeLessThanOrEqual(390);
     const overflow = await page.evaluate(
