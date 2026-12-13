@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quire — nav C, circular dial</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#000000}
+a{color:#AEB6FF}a:hover{color:#FFFFFF}
+.ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid #6E7BFF;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; display: flex; min-height: 900px; background: #000000; font-family: 'Instrument Sans', system-ui, sans-serif; color: #FFFFFF; overflow: hidden">
+
+  <nav aria-label="Workspace" style="position: relative; flex: 0 0 64px; background: #000000; border-right: 1px solid #1F1F1F">
+    <div style="position: absolute; top: 18px; left: 17px"><svg viewBox="0 0 48 48" width="30" height="30" role="img" aria-label="Quire"><mask id="mrail" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="white"></rect><path d="M-4 0 H4 V20 L0 16.5 L-4 20 Z" transform="translate(25.95 24.95) rotate(-45)" fill="black" stroke="black" stroke-width="5.2" stroke-linejoin="round"></path></mask><circle cx="21" cy="20" r="13" fill="none" stroke="#FFFFFF" stroke-width="4" mask="url(#mrail)"></circle><path d="M-4 0 H4 V20 L0 16.5 L-4 20 Z" transform="translate(25.95 24.95) rotate(-45)" fill="#6E7BFF"></path></svg></div>
+    <div style="position: absolute; top: 400px; left: 10px; display: flex; flex-direction: column; gap: 8px">
+      <button aria-label="Docs" onMouseEnter="{{ openDial }}" onClick="{{ openDial }}" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #262626; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg></button>
+      <button aria-label="Vault" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: transparent; color: #A3A3A3; display: flex; align-items: center; justify-content: center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"></path></svg></button>
+    </div>
+    <div style="position: absolute; bottom: 18px; left: 17px; width: 30px; height: 30px; border-radius: 50%; background: #262626; color: #FFFFFF; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center">CD</div>
+  </nav>
+
+  <main style="flex: 1; min-width: 0; position: relative">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid #1A1A1A">
+      <button style="display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 600; color: #FFFFFF">CS 341 · Operating Systems <svg class="ico" viewBox="0 0 24 24" style="width: 14px; height: 14px; color: #8A8A8A" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+      <button style="display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid #2E2E2E; border-radius: 8px; background: #141414; font-size: 13px; color: #FFFFFF"><span style="font-size: 16px; line-height: 1">+</span> New doc</button>
+      <div style="flex: 1; font-size: 13px; color: #8A8A8A; padding-left: 8px">{{ current.title }}</div>
+      <button style="height: 32px; padding: 0 12px; border: 1px solid #2E2E2E; border-radius: 8px; background: transparent; font-size: 13px; color: #D4D4D4">Lens</button>
+      <button style="height: 32px; padding: 0 12px; border: 1px solid #2E2E2E; border-radius: 8px; background: transparent; font-size: 13px; color: #D4D4D4">Edit</button>
+      <button style="height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: #FFFFFF; font-size: 13px; font-weight: 600; color: #000000">Compose</button>
+    </div>
+
+    <div aria-label="Sections" style="position: absolute; left: 32px; top: 150px; display: flex; flex-direction: column; gap: 4px">
+      <sc-for list="{{ sections }}" as="s" hint-placeholder-count="4">
+        <button onClick="{{ s.pick }}" style="display: flex; align-items: center; gap: 10px; height: 26px; border: 0; background: transparent; padding: 0; font-size: 12px; color: {{ s.color }}"><span style="display: inline-block; height: 2px; border-radius: 1px; width: {{ s.w }}; background: {{ s.bar }}"></span>{{ s.title }}</button>
+      </sc-for>
+    </div>
+
+    <article style="max-width: 700px; margin: 0 auto; padding: 72px 32px 80px 220px; box-sizing: content-box">
+      <h1 style="font-size: 46px; line-height: 1.08; font-weight: 600; font-stretch: 85%; letter-spacing: -0.02em; margin: 0 0 16px">{{ current.title }}</h1>
+      <p style="font-size: 18px; line-height: 1.7; color: #D4D4D4; margin: 0 0 36px">{{ current.summary }}</p>
+      <sc-if value="{{ isVM }}" hint-placeholder-val="{{ true }}">
+        <h2 style="font-size: 26px; font-weight: 600; font-stretch: 88%; letter-spacing: -0.01em; margin: 0 0 10px">Splitting an address</h2>
+        <p style="font-size: 17px; line-height: 1.7; color: #D4D4D4; margin: 0 0 24px">A virtual address splits into a virtual page number and an offset. The VPN is translated; the offset passes through unchanged.</p>
+        <section aria-label="Address translation widget" style="padding: 22px 24px; border-radius: 14px; background: #141414; border: 1px solid #262626">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 14px"><span style="font-size: 14px; font-weight: 600">Try it: split a 32-bit address</span><span style="font-size: 12px; color: #A3A3A3">4 KiB pages</span></div>
+          <div style="display: grid; grid-template-columns: 20fr 12fr; gap: 4px; font-family: 'JetBrains Mono', monospace; font-size: 14px">
+            <div style="background: #232A66; border-radius: 8px 0 0 8px; padding: 12px 14px; color: #C3CAFF">0x00403</div>
+            <div style="background: #1C1C1C; border-radius: 0 8px 8px 0; padding: 12px 14px; color: #D4D4D4">0xA7C</div>
+            <div style="font-size: 12px; font-family: 'Instrument Sans', sans-serif; color: #A3A3A3; padding-top: 4px">VPN, 20 bits, goes to the page table</div>
+            <div style="font-size: 12px; font-family: 'Instrument Sans', sans-serif; color: #A3A3A3; padding-top: 4px">Offset, 12 bits</div>
+          </div>
+        </section>
+      </sc-if>
+    </article>
+  </main>
+
+  <sc-if value="{{ open }}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; left: 64px; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.82); pointer-events: none"></div>
+    <div aria-label="Docs dial" onMouseLeave="{{ closeDial }}" onWheel="{{ onWheel }}" style="position: absolute; left: 0; top: 0; width: 760px; height: 900px">
+      <svg width="760" height="900" aria-hidden="true" style="position: absolute; left: 0; top: 0">
+        <circle cx="32" cy="422" r="30" fill="none" stroke="#6E7BFF" stroke-width="1.5"></circle>
+        <circle cx="32" cy="422" r="160" fill="none" stroke="#262626" stroke-width="1"></circle>
+        <sc-for list="{{ ticks }}" as="t" hint-placeholder-count="21">
+          <line x1="{{ t.x1 }}" y1="{{ t.y1 }}" x2="{{ t.x2 }}" y2="{{ t.y2 }}" stroke="{{ t.c }}" stroke-width="{{ t.w }}" stroke-linecap="round"></line>
+        </sc-for>
+      </svg>
+      <sc-for list="{{ rows }}" as="row" hint-placeholder-count="9">
+        <button onClick="{{ row.pick }}" style="position: absolute; left: {{ row.x }}; top: {{ row.y }}; height: 36px; max-width: 380px; border: 0; background: transparent; padding: 0 6px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform-origin: 0 50%; transform: {{ row.rot }}; font-size: {{ row.size }}; font-weight: {{ row.weight }}; font-stretch: 88%; color: {{ row.color }}; opacity: {{ row.opacity }}">{{ row.title }}</button>
+      </sc-for>
+      <div style="position: absolute; left: 228px; top: 444px; font-size: 13px; color: #A3A3A3">{{ selMeta }}</div>
+      <div style="position: absolute; left: 96px; top: 140px; display: flex; align-items: center; gap: 8px; width: 280px; height: 38px; padding: 0 12px; border: 1px solid #2E2E2E; border-radius: 10px; background: #0A0A0A; box-sizing: border-box">
+        <svg class="ico" viewBox="0 0 24 24" style="width: 15px; height: 15px; color: #8A8A8A" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="M20 20l-4.5-4.5"></path></svg>
+        <label for="dialq" style="position: absolute; left: -9999px">Filter docs</label>
+        <input id="dialq" value="{{ query }}" onChange="{{ onQuery }}" placeholder="Type to filter" style="flex: 1; min-width: 0; height: 30px; border: 0; outline: none; background: transparent; font: inherit; font-size: 14px; color: #FFFFFF">
+      </div>
+      <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; left: 228px; top: 408px; font-size: 15px; color: #A3A3A3">No docs match that. Try another word.</div>
+      </sc-if>
+      <div style="position: absolute; left: 96px; bottom: 32px; font-size: 13px; color: #8A8A8A">Scroll to turn the dial. Type to filter. Click a title to open it.</div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: 0, cur: 0, open: true, sec: 1, query: '' };
+    this.lastWheel = 0;
+    this.docs = [
+      { title: 'Virtual Memory & Paging', summary: 'How the OS gives each process its own address space, and how pages, frames and the TLB make translation fast.', sections: ['Why virtual memory', 'Splitting an address', 'The TLB', 'Page faults'], edited: '2 hours ago' },
+      { title: 'Scheduling: MLFQ & CFS', summary: 'Two answers to “who runs next”: priority queues that learn from behaviour, and Linux’s fair-share red-black tree.', sections: ['The scheduling problem', 'MLFQ rules', 'Priority boost', 'CFS and vruntime'], edited: 'yesterday' },
+      { title: 'Concurrency & Locks', summary: 'Race conditions, mutual exclusion, and the hardware primitives locks are built on.', sections: ['Race conditions', 'Spin locks', 'Test-and-set', 'Condition variables'], edited: '3 days ago' },
+      { title: 'Deadlock', summary: 'The four conditions for deadlock and the ways to prevent, avoid or detect it.', sections: ['The four conditions', 'Prevention', 'Avoidance', 'Detection'], edited: 'last week' },
+      { title: 'Processes & Fork', summary: 'What a process is, and what fork, exec and wait actually do.', sections: ['The process abstraction', 'fork and exec', 'wait'], edited: 'last week' },
+      { title: 'File Systems', summary: 'Inodes, directories and the on-disk structures behind open and read.', sections: ['Inodes', 'Directories', 'The read path'], edited: 'Nov 28' },
+      { title: 'Crash Consistency', summary: 'What happens when power fails mid-write: fsck, journaling, and ordered writes.', sections: ['The problem', 'fsck', 'Journaling'], edited: 'Nov 26' },
+      { title: 'I/O Devices', summary: 'Polling, interrupts and DMA, and how drivers hide device details.', sections: ['Polling vs interrupts', 'DMA', 'Drivers'], edited: 'Nov 20' },
+      { title: 'Lab 2 — Shell Notes', summary: 'Pipes, redirection and job control from building a small shell.', sections: ['Parsing', 'Pipes', 'Job control'], edited: 'Nov 14' },
+      { title: 'Lab 3 — Malloc Notes', summary: 'Free lists, coalescing and the trade-offs behind each allocator design.', sections: ['Free lists', 'Coalescing', 'What I measured'], edited: 'Nov 12' },
+      { title: 'Midterm Review', summary: 'Everything up to file systems, with practice questions.', sections: ['Practice questions', 'Answer key'], edited: 'Nov 3' },
+      { title: 'Final Review', summary: 'The whole course in one doc, built from every other doc here.', sections: ['Processes', 'Memory', 'Concurrency', 'Persistence'], edited: 'today' }
+    ];
+  }
+  filtered() {
+    const q = this.state.query.trim().toLowerCase();
+    return this.docs.map((d, i) => ({ d, i })).filter((x) => !q || x.d.title.toLowerCase().includes(q));
+  }
+  move(step) {
+    const n = this.filtered().length;
+    if (!n) return;
+    this.setState({ sel: Math.max(0, Math.min(n - 1, this.state.sel + step)) });
+  }
+  renderVals() {
+    const { cur, sec, open, query } = this.state;
+    const list = this.filtered();
+    const sel = Math.min(this.state.sel, Math.max(0, list.length - 1));
+    const cx = 32, cy = 422, R = 190, STEP = 15;
+    const rows = [];
+    for (let d = -4; d <= 4; d++) {
+      const item = list[sel + d];
+      if (!item) continue;
+      const a = Math.abs(d);
+      const ang = d * STEP;
+      const rad = ang * Math.PI / 180;
+      rows.push({
+        title: item.d.title,
+        x: (cx + R * Math.cos(rad)).toFixed(1) + 'px',
+        y: (cy + R * Math.sin(rad) - 18).toFixed(1) + 'px',
+        rot: 'rotate(' + ang + 'deg)',
+        size: [22, 16, 14.5, 13.5, 13][a] + 'px',
+        weight: a === 0 ? '600' : '400',
+        color: a === 0 ? '#FFFFFF' : '#D4D4D4',
+        opacity: String([1, 0.7, 0.45, 0.28, 0.16][a]),
+        pick: () => this.setState({ cur: item.i, sec: 0, open: false, query: '', sel: item.i })
+      });
+    }
+    const ticks = [];
+    for (let k = -10; k <= 10; k++) {
+      const ang = k * 7.5 * Math.PI / 180;
+      const major = k % 2 === 0;
+      const center = k === 0;
+      const r1 = center ? 136 : (major ? 152 : 155);
+      const r2 = center ? 180 : (major ? 168 : 165);
+      ticks.push({
+        x1: cx + r1 * Math.cos(ang), y1: cy + r1 * Math.sin(ang),
+        x2: cx + r2 * Math.cos(ang), y2: cy + r2 * Math.sin(ang),
+        c: center ? '#6E7BFF' : (major ? '#4A4A4A' : '#2E2E2E'),
+        w: center ? 3 : 1.5
+      });
+    }
+    const current = this.docs[cur];
+    const focused = list[sel] ? list[sel].d : null;
+    const sections = current.sections.map((t, j) => ({
+      title: t,
+      color: j === sec ? '#FFFFFF' : '#8A8A8A',
+      bar: j === sec ? '#6E7BFF' : '#3A3A3A',
+      w: j === sec ? '24px' : '12px',
+      pick: () => this.setState({ sec: j })
+    }));
+    return {
+      rows, ticks, sections, current, open, query,
+      empty: list.length === 0,
+      isVM: cur === 0,
+      selMeta: focused ? focused.sections.length + ' sections, edited ' + focused.edited : '',
+      openDial: () => this.setState({ open: true, sel: cur }),
+      closeDial: () => this.setState({ open: false, query: '' }),
+      onQuery: (e) => this.setState({ query: e.target.value, sel: 0 }),
+      onWheel: (e) => {
+        const now = Date.now();
+        if (now - this.lastWheel < 140) return;
+        this.lastWheel = now;
+        this.move(e.deltaY > 0 ? 1 : -1);
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

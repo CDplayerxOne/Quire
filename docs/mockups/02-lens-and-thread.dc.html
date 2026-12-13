@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quire — Lens and a margin thread</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#000000}
+a{color:#FFFFFF;text-decoration-color:#5A5A5A;text-underline-offset:3px}a:hover{color:#D4D4D4}
+.ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid #6E7BFF;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid #2E2E2E;border-radius:8px;background:transparent;font-size:13px;color:#D4D4D4}
+.pri{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border:0;border-radius:8px;background:#FFFFFF;font-size:13px;font-weight:600;color:#000000}
+</style>
+</helmet>
+<div style="display: flex; min-height: 1120px; background: #000000; font-family: 'Instrument Sans', system-ui, sans-serif; color: #FFFFFF">
+  <nav aria-label="Workspace" style="position: relative; flex: 0 0 64px; background: #000000; border-right: 1px solid #1F1F1F">
+    <div style="position: absolute; top: 18px; left: 17px"><svg viewBox="0 0 48 48" width="30" height="30" role="img" aria-label="Quire"><mask id="mllogo" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="white"></rect><path d="M-4 0 H4 V20 L0 16.5 L-4 20 Z" transform="translate(25.95 24.95) rotate(-45)" fill="black" stroke="black" stroke-width="5.2" stroke-linejoin="round"></path></mask><circle cx="21" cy="20" r="13" fill="none" stroke="#FFFFFF" stroke-width="4" mask="url(#mllogo)"></circle><path d="M-4 0 H4 V20 L0 16.5 L-4 20 Z" transform="translate(25.95 24.95) rotate(-45)" fill="#6E7BFF"></path></svg></div>
+    <div style="position: absolute; top: 400px; left: 10px; display: flex; flex-direction: column; gap: 8px"><button aria-label="Docs" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #262626; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg></button><button aria-label="Vault" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: transparent; color: #8A8A8A; display: flex; align-items: center; justify-content: center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"></path></svg></button></div>
+    <div style="position: absolute; top: 830px; left: 17px; width: 30px; height: 30px; border-radius: 50%; background: #262626; color: #FFFFFF; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center">CD</div>
+  </nav>
+  <main style="flex: 1; min-width: 0">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid #1A1A1A">
+      <button style="display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 600; color: #FFFFFF">CS 341 · Operating Systems <svg class="ico" viewBox="0 0 24 24" style="width: 14px; height: 14px; color: #8A8A8A" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+      <button class="btn" style="color: #FFFFFF"><span style="font-size: 16px; line-height: 1">+</span> New doc</button>
+      <div style="flex: 1; min-width: 120px; font-size: 13px; color: #8A8A8A; padding-left: 8px">Virtual Memory &amp; Paging</div>
+      <div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #A3A3A3; margin-right: 6px">
+        <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; border-bottom: 2px dotted #8A8A8A"></span>From a source</span>
+        <span style="display: flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #F2B35B"></span>May be stale</span>
+        <span style="display: flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #FFFFFF"></span>Threads</span>
+      </div>
+      <button class="btn" aria-pressed="true" style="background: #FFFFFF; border-color: #FFFFFF; color: #000000; font-weight: 600"><svg class="ico" viewBox="0 0 24 24" style="width: 15px; height: 15px;" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="3"></circle></svg>Lens on</button>
+      <button class="btn">Edit</button>
+      <button class="pri"><svg class="ico" viewBox="0 0 24 24" style="width: 15px; height: 15px;" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"></path><path d="M14 7l3 3"></path></svg>Compose</button>
+    </div>
+    <div style="display: flex; justify-content: center; gap: 40px; padding: 64px 32px 96px">
+      <div style="flex: 0 0 170px; padding-top: 76px">
+    <div aria-label="Sections" style="display: flex; flex-direction: column; gap: 4px"><button style="display: flex; align-items: center; gap: 10px; height: 26px; border: 0; background: transparent; padding: 0; font-size: 12px; color: #8A8A8A"><span style="display: inline-block; width: 12px; height: 2px; border-radius: 1px; background: #3A3A3A"></span>Why virtual memory</button><button style="display: flex; align-items: center; gap: 10px; height: 26px; border: 0; background: transparent; padding: 0; font-size: 12px; color: #FFFFFF"><span style="display: inline-block; width: 24px; height: 2px; border-radius: 1px; background: #6E7BFF"></span>Splitting an address</button><button style="display: flex; align-items: center; gap: 10px; height: 26px; border: 0; background: transparent; padding: 0; font-size: 12px; color: #8A8A8A"><span style="display: inline-block; width: 12px; height: 2px; border-radius: 1px; background: #3A3A3A"></span>The TLB</button><button style="display: flex; align-items: center; gap: 10px; height: 26px; border: 0; background: transparent; padding: 0; font-size: 12px; color: #8A8A8A"><span style="display: inline-block; width: 12px; height: 2px; border-radius: 1px; background: #3A3A3A"></span>Page faults</button></div>
+      </div>
+      <article style="flex: 0 1 660px; min-width: 0; font-size: 17.5px; line-height: 1.7; color: #D4D4D4">
+        <h1 style="font-size: 48px; line-height: 1.05; font-weight: 600; font-stretch: 85%; letter-spacing: -0.02em; color: #FFFFFF; margin: 0 0 14px">Virtual Memory &amp; Paging</h1>
+        <div style="font-size: 13px; color: #8A8A8A; margin-bottom: 44px">3 sources. 82% of the text traces back to a source. 1 section may be out of date.</div>
+        <h2 style="font-size: 26px; line-height: 1.2; font-weight: 600; font-stretch: 88%; letter-spacing: -0.01em; color: #FFFFFF; margin: 0 0 10px">Why virtual memory</h2>
+        <p style="position: relative; margin: 0 0 18px"><span style="position: absolute; left: -32px; top: 6px; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFF; color: #000000; font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center">2</span><span style="text-decoration: underline dotted #6B6B6B; text-decoration-thickness: 1.5px; text-underline-offset: 5px">Every process believes it owns a large, private, contiguous address space.</span> <span style="text-decoration: underline dotted #6B6B6B; text-decoration-thickness: 1.5px; text-underline-offset: 5px">The OS and hardware keep up that illusion by translating each virtual address into a physical address in RAM.</span> That gives us isolation between processes and address spaces larger than physical memory.</p>
+        <h2 style="font-size: 26px; line-height: 1.2; font-weight: 600; font-stretch: 88%; letter-spacing: -0.01em; color: #FFFFFF; margin: 0 0 10px; margin-top: 40px">Splitting an address</h2>
+        <p style="margin: 0 0 24px"><span style="text-decoration: underline dotted #6B6B6B; text-decoration-thickness: 1.5px; text-underline-offset: 5px">With paging, memory is cut into fixed-size pages (virtual) and frames (physical).</span> A virtual address splits into a virtual page number and an offset: the VPN is translated, <span style="background: #232A66; color: #FFFFFF; border-radius: 3px; box-shadow: 0 0 0 2px #232A66">the offset passes through unchanged.</span></p>
+        <div style="margin: 0 0 32px; padding: 16px 20px; border: 1px dashed #2E2E2E; border-radius: 14px; font-size: 13px; color: #A3A3A3; display: flex; justify-content: space-between"><span>Widget: address split</span><span>Generated. Reads no sources.</span></div>
+        <div style="position: relative; margin: 0 -20px; padding: 16px 20px 4px; border-radius: 12px; background: #1C1508">
+          <span style="position: absolute; left: -12px; top: 24px; width: 10px; height: 10px; border-radius: 50%; background: #F2B35B"></span>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; color: #F2B35B; margin-bottom: 12px">
+            <span style="flex: 1; min-width: 220px">Lecture 9 slides changed 3 days ago. This section may be out of date.</span>
+            <button class="btn" style="height: 30px; font-size: 12px; border-color: #5A4520; color: #F2B35B">See what changed</button>
+            <button class="btn" style="height: 30px; font-size: 12px; border: 0; background: #F2B35B; color: #000000; font-weight: 600">Propose update</button>
+          </div>
+          <h2 style="font-size: 26px; line-height: 1.2; font-weight: 600; font-stretch: 88%; letter-spacing: -0.01em; color: #FFFFFF; margin: 0 0 10px">The TLB</h2>
+          <p style="margin: 0 0 14px"><span style="text-decoration: underline dotted #6B6B6B; text-decoration-thickness: 1.5px; text-underline-offset: 5px">Walking the page table on every memory access would be far too slow, so the CPU caches recent translations in the translation lookaside buffer.</span> A hit hands back the frame number almost for free; a miss means a page-table walk.</p>
+        </div>
+      </article>
+      <aside aria-label="Threads" style="flex: 0 0 320px; padding-top: 440px; display: flex; flex-direction: column; gap: 14px">
+        <section style="border: 1px solid #2E2E2E; border-radius: 14px; background: #0D0D0D; box-shadow: 0 16px 40px rgba(0,0,0,0.6); font-size: 14px; line-height: 1.55">
+          <div style="display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #1F1F1F">
+            <span style="flex: 1; font-size: 13px; font-weight: 600">Ask</span>
+            <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #A3A3A3">Keep <span style="width: 26px; height: 15px; border-radius: 8px; background: #2E2E2E; position: relative; display: inline-block"><span style="position: absolute; left: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: #8A8A8A"></span></span></span>
+            <button aria-label="Close thread" style="width: 28px; height: 28px; border: 0; background: transparent; color: #8A8A8A; font-size: 17px">×</button>
+          </div>
+          <div style="padding: 12px 14px; border-bottom: 1px solid #1F1F1F"><span style="background: #232A66; color: #FFFFFF; padding: 1px 4px; border-radius: 3px; font-size: 13px">“the offset passes through unchanged”</span></div>
+          <div style="padding: 14px; display: flex; flex-direction: column; gap: 12px">
+            <div style="align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 10px; background: #1F1F1F; color: #FFFFFF">Why doesn’t the offset need translating?</div>
+            <div style="color: #D4D4D4">Pages and frames are the same size, so a byte’s position inside its page is its position inside the frame. Byte <code style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #FFFFFF">0xA7C</code> of page <code style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #FFFFFF">0x00403</code> is byte <code style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #FFFFFF">0xA7C</code> of whichever frame that page maps to. Only the page number moves.<sup style="font-size: 11px; color: #8A8A8A; margin-left: 2px">1</sup></div>
+          </div>
+          <div style="display: flex; gap: 8px; padding: 0 14px 12px"><button class="btn" style="font-size: 12px; height: 30px">Promote to callout</button><button class="btn" style="font-size: 12px; height: 30px">New doc</button></div>
+          <div style="padding: 10px 14px 14px; border-top: 1px solid #1F1F1F">
+            <label for="fu" style="position: absolute; left: -9999px">Follow-up question</label>
+            <input id="fu" placeholder="Ask a follow-up…" style="width: 100%; height: 36px; padding: 0 12px; border: 1px solid #2E2E2E; border-radius: 8px; background: #000000; font: inherit; font-size: 13px; color: #FFFFFF; box-sizing: border-box">
+          </div>
+        </section>
+        <div style="font-size: 12px; line-height: 1.5; color: #8A8A8A; padding: 0 4px">Temporary. Closing this thread discards it unless you keep it or promote it.</div>
+        <button class="btn" style="align-self: flex-start; border-style: dashed; font-size: 12px; color: #A3A3A3"><span style="width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #8A8A8A; box-sizing: border-box"></span>1 orphaned thread: its text was rewritten</button>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
