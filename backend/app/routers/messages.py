@@ -1,12 +1,14 @@
 from typing import Annotated
 from uuid import UUID
-from pydantic import BaseModel
-from sqlmodel import desc, select
-from ..db.database import SessionDep
-from ..db.models import Chat, Workspace, Message
-from ..auth import get_current_user_id
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlmodel import desc, select
+
+from ..auth import get_current_user_id
+from ..db.database import SessionDep
+from ..db.models import Chat, Message, Workspace
 from ..services.RAG import handle_prompt
 
 router = APIRouter(tags=["messages"])
@@ -85,7 +87,9 @@ def get_messages(
         "last_message_id": (
             str(messages[limit - 1].public_id)
             if len(messages) >= limit
-            else str(messages[-1].public_id) if messages else None
+            else str(messages[-1].public_id)
+            if messages
+            else None
         ),
     }
 
@@ -116,17 +120,12 @@ async def handle_message(
         StreamingResponse: A streaming response containing the generated response text.
     """
     try:
-
         workspace = session.exec(
             select(Workspace).where(Workspace.public_id == message_request.workspace_id)
         ).first()
         if workspace is None or workspace.user_id != user_id:
-            raise ValueError(
-                "Invalid workspace_id or user does not have access to this workspace."
-            )
-        chat = session.exec(
-            select(Chat).where(Chat.public_id == message_request.chat_id)
-        ).first()
+            raise ValueError("Invalid workspace_id or user does not have access to this workspace.")
+        chat = session.exec(select(Chat).where(Chat.public_id == message_request.chat_id)).first()
 
         if chat is None or chat.id is None:
             raise ValueError(f"Chat with ID {message_request.chat_id} not found.")

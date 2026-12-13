@@ -1,8 +1,10 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 from .db.database import create_db_and_tables
-from contextlib import asynccontextmanager
-from .routers import users, workspaces, files, chats, messages
+from .routers import chats, files, messages, users, workspaces
 
 
 @asynccontextmanager

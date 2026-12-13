@@ -1,13 +1,14 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel
+from typing import Annotated
 from uuid import UUID
 
-from ..services.RAG import generate_chat_title
-from ..auth import get_current_user_id
-from typing import Annotated
-from ..db.models import Chat, Workspace
-from ..db.database import SessionDep
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel
 from sqlmodel import desc, select
+
+from ..auth import get_current_user_id
+from ..db.database import SessionDep
+from ..db.models import Chat, Workspace
+from ..services.RAG import generate_chat_title
 
 router = APIRouter(tags=["chats"])
 
@@ -36,14 +37,10 @@ def get_chats(
             return {"error": "Workspace not found"}
 
         if workspace.user_id != user_id:
-            return {
-                "error": "You do not have permission to view chats in this workspace"
-            }
+            return {"error": "You do not have permission to view chats in this workspace"}
 
         chats = session.exec(
-            select(Chat)
-            .where(Chat.workspace_id == workspace.id)
-            .order_by(desc(Chat.created_at))
+            select(Chat).where(Chat.workspace_id == workspace.id).order_by(desc(Chat.created_at))
         ).all()
 
         return {"chats": [{"id": chat.public_id, "name": chat.name} for chat in chats]}
