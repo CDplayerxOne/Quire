@@ -8,7 +8,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded PR runs are cancelled; every push to main is checked in full.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -17,11 +18,14 @@ jobs:
   frontend:
     name: Frontend (lint, types, unit tests, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: frontend/.nvmrc
@@ -36,6 +40,7 @@ jobs:
   e2e:
     name: Frontend end-to-end (Playwright)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
@@ -43,6 +48,8 @@ jobs:
       CI: "true"
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: frontend/.nvmrc
@@ -62,38 +69,52 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The backend test tooling lands separately (backend/requirements-dev.txt).
+  # Until it does, the backend job is skipped rather than passing with no
+  # checks run. hashFiles() isn't allowed in a job-level if, so a separate
+  # job checks for the file first.
+  backend-tooling:
+    name: Backend tooling check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      present: ${{ steps.tooling.outputs.present }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: backend/requirements-dev.txt
+          sparse-checkout-cone-mode: false
+      - id: tooling
+        run: |
+          if [ -f backend/requirements-dev.txt ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::backend/requirements-dev.txt not found; the backend job is skipped."
+          fi
+
   backend:
     name: Backend (ruff, pytest)
+    needs: backend-tooling
+    if: needs.backend-tooling.outputs.present == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
-      # The backend test tooling lands separately; skip the job's steps until
-      # requirements-dev.txt exists. (hashFiles() isn't allowed in a job-level if.)
-      - name: Check for backend test tooling
-        id: tooling
-        run: |
-          if [ -f requirements-dev.txt ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::backend/requirements-dev.txt not found; skipping backend checks."
-          fi
-      - if: steps.tooling.outputs.present == 'true'
-        uses: actions/setup-python@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: |
             backend/requirements.txt
             backend/requirements-dev.txt
-      - if: steps.tooling.outputs.present == 'true'
-        run: python -m pip install -r requirements-dev.txt
-      - if: steps.tooling.outputs.present == 'true'
-        run: ruff check .
-      - if: steps.tooling.outputs.present == 'true'
-        run: ruff format --check .
-      - if: steps.tooling.outputs.present == 'true'
-        run: pytest
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest
