@@ -1,10 +1,11 @@
 import json
 
-from .embeddings import create_embedding
-from ..db.models import Chat, Chunk, Message, MessageCreate
-from ..db.database import engine
 from sqlmodel import Session, desc, select
+
 from ..config import client
+from ..db.database import engine
+from ..db.models import Chat, Chunk, Message, MessageCreate
+from .embeddings import create_embedding
 
 
 def get_related_chunks(query: str, workspace_id: int, top_k: int = 5) -> list[Chunk]:
@@ -23,7 +24,12 @@ def get_related_chunks(query: str, workspace_id: int, top_k: int = 5) -> list[Ch
         with Session(engine) as session:
             query_embedding = create_embedding(query)
             # Query the database for chunks in the specified workspace
-            chunks = session.exec(select(Chunk).where(Chunk.workspace_id == workspace_id).order_by(Chunk.embedding.cosine_distance(query_embedding)).limit(top_k)).all()  # type: ignore
+            chunks = session.exec(
+                select(Chunk)
+                .where(Chunk.workspace_id == workspace_id)
+                .order_by(Chunk.embedding.cosine_distance(query_embedding))
+                .limit(top_k)
+            ).all()  # type: ignore
 
             return [chunk for chunk in chunks]
     except Exception as e:
@@ -131,10 +137,7 @@ async def handle_prompt(
                 # Retrieve related chunks based on the prompt and workspace_id
                 related_chunks = get_related_chunks(prompt, workspace_id)
                 related_chunks_text = "\n".join(
-                    [
-                        f"Chunk {i}: {chunk.content}"
-                        for i, chunk in enumerate(related_chunks)
-                    ]
+                    [f"Chunk {i}: {chunk.content}" for i, chunk in enumerate(related_chunks)]
                 )
                 if len(related_chunks_text) > 0:
                     context_text += "Related chunks:\n"

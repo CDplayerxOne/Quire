@@ -34,7 +34,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 
 | Area | Today (RE:ZERO) | Target (Quire) |
 |---|---|---|
-| Auth | Clerk (webhook syncs users) | Better Auth or Auth.js with Google sign-in. No Clerk. |
+| Auth | Clerk (webhook syncs users) | Better Auth (in Next.js) with Google sign-in; FastAPI verifies its session token. No Clerk. |
 | AI | Google Gemini (`google-genai`) | Claude API, bring-your-own-key for now |
 | Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), Vault sources, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |
@@ -46,10 +46,9 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 
 These are open in SPEC.md §10. Don't settle them yourself in passing:
 
-- Whether to keep the FastAPI backend or move to Next.js route handlers (Better Auth is TypeScript-first).
-- The doc storage format (block JSON vs. markdown text blocks) and how text-range anchors survive edits.
-- How staleness is detected (hashes of source chunks vs. a semantic diff).
 - Workspace roles vs. per-doc sharing; search scope; rate limits for published docs.
+
+The backend, auth, doc storage and staleness choices are settled. See "Decided" in [SPEC.md §10](docs/SPEC.md#10-decisions-and-open-questions).
 
 ## How we work
 
@@ -87,6 +86,7 @@ A change is ready for review when:
 
 - [ ] tests were written first, and all tests pass locally
 - [ ] lint, type-check and `npm run build` pass
+- [ ] CI (`.github/workflows/ci.yml`) is green on the PR
 - [ ] database changes come with an Alembic migration (backend), which has been run up and down
 - [ ] UI matches DESIGN.md: tokens only (no stray hex values), both themes, keyboard and focus states, 44px touch targets, phone width checked
 - [ ] SPEC.md / DESIGN.md are updated if behaviour or design changed

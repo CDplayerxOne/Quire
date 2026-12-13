@@ -26,3 +26,7 @@ frontend/.env.local
 # OS/editor
 .DS_Store
 .vscode/
+
+# Test and lint caches
+.pytest_cache/
+.ruff_cache/

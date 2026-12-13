@@ -1,0 +1,19 @@
+# Tool configuration only. Dependencies live in requirements*.txt.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: needs a real Postgres with pgvector (DATABASE_URL)",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+# E501: the formatter owns line length. B008: FastAPI's Depends()/Query() defaults.
+ignore = ["E501", "B008"]
