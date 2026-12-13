@@ -87,6 +87,7 @@ A change is ready for review when:
 
 - [ ] tests were written first, and all tests pass locally
 - [ ] lint, type-check and `npm run build` pass
+- [ ] CI (`.github/workflows/ci.yml`) is green on the PR
 - [ ] database changes come with an Alembic migration (backend), which has been run up and down
 - [ ] UI matches DESIGN.md: tokens only (no stray hex values), both themes, keyboard and focus states, 44px touch targets, phone width checked
 - [ ] SPEC.md / DESIGN.md are updated if behaviour or design changed
