@@ -81,13 +81,13 @@ alembic upgrade head
 
 ## Tests and lint
 
-Install the development dependencies (they include `requirements.txt`) into the active virtual environment:
+From the `backend` directory, with the virtual environment active, install the development dependencies (they include `requirements.txt`):
 
 ```bash
 python -m pip install -r requirements-dev.txt
 ```
 
-Then, from the `backend` directory:
+Then, still from the `backend` directory:
 
 ```bash
 pytest                 # run the test suite
