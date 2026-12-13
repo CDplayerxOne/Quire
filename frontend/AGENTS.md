@@ -38,12 +38,19 @@ The project-wide rules are in the root [AGENTS.md](../AGENTS.md): read it first.
 
 ## Testing
 
-Tooling isn't installed yet. The first feature PR adds it (see the root AGENTS.md). Expected setup:
-
-- **Vitest + React Testing Library** (jsdom). Put tests next to their code as `*.test.ts(x)`. Query by role and label, not test IDs or classes.
-- **Playwright** for main user flows, in `e2e/`.
+- **Vitest + React Testing Library** (jsdom) for unit and component tests. Put tests next to their code as `*.test.ts(x)`. Query by role and label, not test IDs or classes. Config: `vitest.config.mts` and `vitest.setup.ts` (jest-dom matchers, cleanup after each test).
+- **Playwright** for main user flows, in `e2e/`. It starts `next dev` on port 3100 and runs a desktop and a phone (Pixel 7) project. Install the browser once with `npx playwright install chromium`.
 - Mock the backend at the network boundary (for example with MSW), never by stubbing TanStack Query.
-- Scripts to add: `npm test` (Vitest), `npm run test:e2e` (Playwright), `npm run typecheck` (`tsc --noEmit`).
+- Tests that need Node rather than a DOM (for example reading files) start with `// @vitest-environment node`.
+
+```bash
+npm test           # Vitest, once
+npm run test:watch # Vitest in watch mode
+npm run test:e2e   # Playwright
+npm run typecheck  # next typegen && tsc --noEmit
+```
+
+Node 22.22 or newer is required (Vitest 5 and jsdom 31 need it); `.nvmrc` pins Node 22.
 
 ## Commands
 
@@ -51,4 +58,7 @@ Tooling isn't installed yet. The first feature PR adds it (see the root AGENTS.m
 npm run dev      # http://localhost:3000 (backend expected at NEXT_PUBLIC_API_URL)
 npm run lint
 npm run build
+npm test
+npm run test:e2e
+npm run typecheck
 ```
