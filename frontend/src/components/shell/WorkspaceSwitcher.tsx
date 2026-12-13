@@ -2,7 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -36,17 +36,21 @@ export function WorkspaceSwitcher({ current, workspaces }: WorkspaceSwitcherProp
     function closeOnOutsidePress(event: PointerEvent) {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     }
-    document.addEventListener("pointerdown", closeOnOutsidePress);
-    return () => document.removeEventListener("pointerdown", closeOnOutsidePress);
-  }, [open]);
-
-  function onKeyDown(event: KeyboardEvent) {
-    if (open && event.key === "Escape") {
+    // On the document, not the switcher: Safari and Firefox on macOS leave focus on
+    // the page body after a click on the button, and Escape must still close it.
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
       event.preventDefault();
       setOpen(false);
       buttonRef.current?.focus();
     }
-  }
+    document.addEventListener("pointerdown", closeOnOutsidePress);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePress);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
 
   function onBlur(event: FocusEvent) {
     // Tabbing past the last workspace closes the list rather than leaving it open behind.
@@ -55,7 +59,7 @@ export function WorkspaceSwitcher({ current, workspaces }: WorkspaceSwitcherProp
   }
 
   return (
-    <div ref={rootRef} className="relative" onKeyDown={onKeyDown} onBlur={onBlur}>
+    <div ref={rootRef} className="relative" onBlur={onBlur}>
       <button
         ref={buttonRef}
         type="button"

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -63,6 +63,19 @@ describe("WorkspaceSwitcher", () => {
     await user.keyboard("{Escape}");
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  // Safari and Firefox on macOS don't focus a button when it's clicked, so Escape
+  // must work while focus is still on the page body.
+  it("closes on Escape when focus isn't inside it", async () => {
+    const user = userEvent.setup();
+    const button = renderSwitcher();
+    await user.click(button);
+    act(() => button.blur());
+    expect(document.body).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
     expect(button).toHaveFocus();
   });
 
