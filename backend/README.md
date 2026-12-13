@@ -1,4 +1,4 @@
-# RE:ZERO Backend
+# Quire backend
 
 FastAPI service with SQLModel ORM and Alembic for migrations.
 
@@ -78,3 +78,21 @@ source .venv/bin/activate
 alembic revision --autogenerate -m "describe the change"
 alembic upgrade head
 ```
+
+## Tests and lint
+
+Install the development dependencies (they include `requirements.txt`) into the active virtual environment:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Then, from the `backend` directory:
+
+```bash
+pytest                 # run the test suite
+ruff check .           # lint
+ruff format --check .  # check formatting; run `ruff format .` to fix it
+```
+
+Unit tests need no `.env`, network or database. Integration tests (marked `integration`) will need `DATABASE_URL` pointing at a Postgres database with the `pgvector` extension.
