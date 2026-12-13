@@ -1,11 +1,13 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Body
-from ..services.embeddings import generate_embedding
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
+from sqlmodel import col, delete, desc, select
+
 from ..auth import get_current_user_id
+from ..config import BUCKET_NAME, s3_client
 from ..db.database import SessionDep
 from ..db.models import Chunk, File, FileCreate, Workspace
-from typing import Annotated
-from sqlmodel import col, delete, desc, select
-from ..config import BUCKET_NAME, s3_client
+from ..services.embeddings import generate_embedding
 
 router = APIRouter(tags=["files"])
 
@@ -55,7 +57,7 @@ def upload_file(
         return {"url": presigned_url, "public_id": file_db.public_id}
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/files/workspace/{workspace_id}", response_model=list[dict])
@@ -102,7 +104,7 @@ def get_files_in_workspace(
             )
         return urls
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/files/get/{file_id}", response_model=dict)
@@ -138,7 +140,7 @@ def get_file(
             "url": presigned_url,
         }  # Add the presigned URL to the file object
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.delete("/files/delete/{file_id}", response_model=dict)
@@ -169,7 +171,7 @@ def delete_file(
 
         return {"detail": "File deleted successfully"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/files/embed/{file_id}", response_model=dict)
@@ -196,4 +198,4 @@ async def embed_file(
         )
         return {"detail": "File embedded successfully"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e

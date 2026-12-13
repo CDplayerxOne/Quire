@@ -1,12 +1,14 @@
 from typing import Annotated
 from uuid import UUID
-from pydantic import BaseModel
-from sqlmodel import desc, select
-from ..db.database import SessionDep
-from ..db.models import Chat, Workspace, Message
-from ..auth import get_current_user_id
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlmodel import desc, select
+
+from ..auth import get_current_user_id
+from ..db.database import SessionDep
+from ..db.models import Chat, Message, Workspace
 from ..services.RAG import handle_prompt
 
 router = APIRouter(tags=["messages"])

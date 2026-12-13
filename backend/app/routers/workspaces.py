@@ -1,9 +1,11 @@
-from fastapi import Depends, APIRouter, Query, HTTPException
-from ..db.models import Workspace, WorkspaceCreate
-from ..db.database import SessionDep
-from ..auth import get_current_user_id
 from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import select
+
+from ..auth import get_current_user_id
+from ..db.database import SessionDep
+from ..db.models import Workspace, WorkspaceCreate
 
 router = APIRouter()
 

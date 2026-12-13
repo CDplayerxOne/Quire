@@ -1,9 +1,9 @@
-from ..db.models import Chunk, File
-from ..db.database import engine
-from sqlmodel import Session
-from ..config import client
 from google.genai import types
-from ..config import s3_client, BUCKET_NAME
+from sqlmodel import Session
+
+from ..config import BUCKET_NAME, client, s3_client
+from ..db.database import engine
+from ..db.models import Chunk, File
 from .document_processor import extract_text_from_pdf
 
 

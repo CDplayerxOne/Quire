@@ -52,7 +52,7 @@ async def create_user(
         print(f"Verification failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid webhook signature payload."
-        )
+        ) from e
 
     # Extract data and process the event type
     event_type = payload.get("type")
@@ -103,4 +103,4 @@ async def create_user(
 
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error creating user."
-            )
+            ) from e

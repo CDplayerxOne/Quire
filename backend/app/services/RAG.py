@@ -1,10 +1,11 @@
 import json
 
-from .embeddings import create_embedding
-from ..db.models import Chat, Chunk, Message, MessageCreate
-from ..db.database import engine
 from sqlmodel import Session, desc, select
+
 from ..config import client
+from ..db.database import engine
+from ..db.models import Chat, Chunk, Message, MessageCreate
+from .embeddings import create_embedding
 
 
 def get_related_chunks(query: str, workspace_id: int, top_k: int = 5) -> list[Chunk]:

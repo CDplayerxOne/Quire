@@ -1,8 +1,9 @@
 import os
-from sqlmodel import SQLModel, create_engine, Session
-from fastapi import Depends
 from typing import Annotated
+
 from dotenv import load_dotenv
+from fastapi import Depends
+from sqlmodel import Session, SQLModel, create_engine
 
 load_dotenv()
 

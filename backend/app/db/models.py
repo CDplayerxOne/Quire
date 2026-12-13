@@ -1,8 +1,9 @@
-from datetime import datetime
 import uuid
+from datetime import datetime
+
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, Index
-from sqlmodel import Field, Index, SQLModel, Relationship
+from sqlalchemy import Column
+from sqlmodel import Field, Index, Relationship, SQLModel
 
 
 class UserBase(SQLModel):
