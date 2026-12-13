@@ -69,35 +69,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The backend test tooling lands separately (backend/requirements-dev.txt).
-  # Until it does, the backend job is skipped rather than passing with no
-  # checks run. hashFiles() isn't allowed in a job-level if, so a separate
-  # job checks for the file first.
-  backend-tooling:
-    name: Backend tooling check
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      present: ${{ steps.tooling.outputs.present }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: backend/requirements-dev.txt
-          sparse-checkout-cone-mode: false
-      - id: tooling
-        run: |
-          if [ -f backend/requirements-dev.txt ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::backend/requirements-dev.txt not found; the backend job is skipped."
-          fi
-
   backend:
     name: Backend (ruff, pytest)
-    needs: backend-tooling
-    if: needs.backend-tooling.outputs.present == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
