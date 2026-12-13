@@ -68,6 +68,9 @@ test.describe("App shell", () => {
     const skip = page.getByRole("link", { name: "Skip to content" });
     await expect(skip).toBeFocused();
     await expect(skip).toBeVisible();
+    // not-sr-only resets padding, so the link must set its own on focus.
+    await expect(skip).toHaveCSS("padding-left", "12px");
+    await expect(skip).toHaveCSS("padding-top", "8px");
     await page.keyboard.press("Enter");
     await expect(page.getByRole("main")).toBeFocused();
   });

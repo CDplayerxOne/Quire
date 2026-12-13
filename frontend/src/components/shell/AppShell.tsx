@@ -19,7 +19,7 @@ export function AppShell({ rail, topBar, children }: AppShellProps) {
     <div className="grid min-h-dvh grid-cols-[64px_minmax(0,1fr)]">
       <a
         href={`#${CONTENT_ID}`}
-        className="sr-only z-30 rounded-lg bg-fg px-3 py-2 text-sm font-semibold text-ground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+        className="sr-only z-30 rounded-lg bg-fg text-sm font-semibold text-ground focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-3 focus:py-2"
       >
         Skip to content
       </a>
