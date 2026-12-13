@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Instrument_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import Header from "@/components/Header";
 import ReactQueryProvider from "@/components/providers/ReactQueryProvider";
@@ -10,19 +10,21 @@ const hasValidClerkKey = Boolean(
   publishableKey && !publishableKey.includes("your_clerk"),
 );
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Variable fonts: Instrument Sans with its width axis for condensed headings.
+const instrumentSans = Instrument_Sans({
+  variable: "--font-instrument-sans",
   subsets: ["latin"],
+  axes: ["wdth"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "RE:ZERO",
-  description: "Next.js + FastAPI starter app",
+  title: "Quire",
+  description: "Interactive documents built from your sources.",
 };
 
 export default function RootLayout({
@@ -31,9 +33,9 @@ export default function RootLayout({
   const shell = (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${instrumentSans.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-background text-foreground">
+      <body className="min-h-full bg-ground font-sans text-body">
         <ReactQueryProvider>
           {/* Header is a client component that hides itself on /workspace routes */}
           <Header />

@@ -1,26 +1,149 @@
 @import "tailwindcss";
 
+/*
+ * Quire design tokens. docs/DESIGN.md is the source of truth;
+ * src/styles/design-tokens.test.ts fails if these drift from it.
+ * Components use the Tailwind classes mapped in @theme below
+ * (bg-ground, text-muted, border-line…), never these variables or raw colours.
+ */
+
+/* Dark is the default theme. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+
+  --q-ground: #000000;
+  --q-surface-1: #0a0a0a;
+  --q-surface-2: #0d0d0d;
+  --q-surface-3: #141414;
+  --q-surface-4: #1f1f1f;
+  --q-line-subtle: #1a1a1a;
+  --q-line: #262626;
+  --q-line-strong: #2e2e2e;
+  --q-text: #ffffff;
+  --q-text-body: #d4d4d4;
+  --q-text-secondary: #a3a3a3;
+  --q-text-muted: #8a8a8a;
+  --q-accent: #6e7bff;
+  --q-accent-tint: #232a66;
+  --q-accent-surface: #11152e;
+
+  /* Status colours: only for Lens, diffs and Vault statuses. */
+  --q-stale: #f2b35b;
+  --q-stale-surface: #1c1508;
+  --q-stale-line: #5a4520;
+  --q-inserted: #7ee2a8;
+  --q-inserted-surface: #0f2a1c;
+  --q-inserted-line: #1f4d33;
+  --q-deleted: #ff8a8a;
+  --q-deleted-surface: #2e1414;
+  --q-deleted-line: #b85a5a;
+  --q-destructive: #ff8a8a;
+  --q-destructive-line: #3a1f1f;
+}
+
+/*
+ * Light theme. Values marked "proposed" in DESIGN.md are awaiting approval.
+ * Light status colours aren't designed yet, so the dark ones still apply here:
+ * don't use status classes in light until DESIGN.md defines them.
+ */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --q-ground: #ffffff;
+  --q-surface-1: #fafafa;
+  --q-surface-2: #f7f7f7;
+  --q-surface-3: #f5f5f5;
+  --q-surface-4: #ededed;
+  --q-line-subtle: #f0f0f0;
+  --q-line: #e5e5e5;
+  --q-line-strong: #d4d4d4;
+  --q-text: #000000;
+  --q-text-body: #262626;
+  --q-text-secondary: #525252;
+  --q-text-muted: #6b6b6b;
+  --q-accent: #4152f0;
+  --q-accent-tint: #dde1ff;
+  --q-accent-surface: #eef0ff;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-ground: var(--q-ground);
+  --color-surface-1: var(--q-surface-1);
+  --color-surface-2: var(--q-surface-2);
+  --color-surface-3: var(--q-surface-3);
+  --color-surface-4: var(--q-surface-4);
+  --color-line-subtle: var(--q-line-subtle);
+  --color-line: var(--q-line);
+  --color-line-strong: var(--q-line-strong);
+  --color-fg: var(--q-text);
+  --color-body: var(--q-text-body);
+  --color-secondary: var(--q-text-secondary);
+  --color-muted: var(--q-text-muted);
+  --color-accent: var(--q-accent);
+  --color-accent-tint: var(--q-accent-tint);
+  --color-accent-surface: var(--q-accent-surface);
+
+  --color-stale: var(--q-stale);
+  --color-stale-surface: var(--q-stale-surface);
+  --color-stale-line: var(--q-stale-line);
+  --color-inserted: var(--q-inserted);
+  --color-inserted-surface: var(--q-inserted-surface);
+  --color-inserted-line: var(--q-inserted-line);
+  --color-deleted: var(--q-deleted);
+  --color-deleted-surface: var(--q-deleted-surface);
+  --color-deleted-line: var(--q-deleted-line);
+  --color-destructive: var(--q-destructive);
+  --color-destructive-line: var(--q-destructive-line);
+
+  /* RE:ZERO pages, remove with them. */
+  --color-background: var(--q-ground);
+  --color-foreground: var(--q-text);
+
+  --font-sans: var(--font-instrument-sans), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/*
+ * Base rules read --q-* directly: Tailwind resolves the --color-* variables once,
+ * on :root, so they wouldn't follow a data-theme set on an inner element.
+ */
+@layer base {
+  body {
+    background-color: var(--q-ground);
+    color: var(--q-text-body);
+    font-family: var(--font-sans);
   }
-}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  /* Condensed headings are Quire's main typographic signature (DESIGN.md, Typography). */
+  h1 {
+    font-stretch: 85%;
+  }
+
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-stretch: 88%;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--q-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--q-accent-tint);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }

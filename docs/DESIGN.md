@@ -38,19 +38,27 @@ Implement themes as CSS custom properties on `:root` / `[data-theme]` and map th
 
 ### Light tokens
 
-| Token | Value |
-|---|---|
-| `--q-ground` | `#FFFFFF` |
-| `--q-surface-1` | `#FAFAFA` |
-| `--q-surface-3` | `#F5F5F5` |
-| `--q-line` | `#E5E5E5` |
-| `--q-line-strong` | `#D4D4D4` |
-| `--q-text` | `#000000` |
-| `--q-text-body` | `#262626` |
-| `--q-text-muted` | `#6B6B6B` |
-| `--q-accent` | `#4152F0` |
+Rows marked **proposed** were added with the first token implementation and are awaiting the owner's approval. Contrast is against `--q-ground` (#FFFFFF) unless noted.
 
-The light theme has only been designed for the phone reading screen. Any light value missing here (tints, status colours) must be chosen and contrast-checked before use, then added to this table.
+| Token | Value | Status |
+|---|---|---|
+| `--q-ground` | `#FFFFFF` | |
+| `--q-surface-1` | `#FAFAFA` | |
+| `--q-surface-2` | `#F7F7F7` | proposed |
+| `--q-surface-3` | `#F5F5F5` | |
+| `--q-surface-4` | `#EDEDED` | proposed (muted text on it: 4.55:1) |
+| `--q-line-subtle` | `#F0F0F0` | proposed |
+| `--q-line` | `#E5E5E5` | |
+| `--q-line-strong` | `#D4D4D4` | |
+| `--q-text` | `#000000` | |
+| `--q-text-body` | `#262626` | |
+| `--q-text-secondary` | `#525252` | proposed (7.81:1; 6.67:1 on surface-4) |
+| `--q-text-muted` | `#6B6B6B` | |
+| `--q-accent` | `#4152F0` | |
+| `--q-accent-tint` | `#DDE1FF` | proposed (text on it: 16.29:1, body 11.74:1) |
+| `--q-accent-surface` | `#EEF0FF` | proposed (text on it: 18.54:1, accent 5.03:1) |
+
+The light theme has only been designed for the phone reading screen. Light status colours are not chosen yet: choose and contrast-check them before use, then add them here. Until then the dark status colours apply in light too, so don't use status colours in the light theme.
 
 ### Status colours (dark)
 
