@@ -84,7 +84,7 @@ export function WorkspaceSwitcher({ current, workspaces }: WorkspaceSwitcherProp
             <li key={workspace.id}>
               <Link
                 href={workspace.href}
-                aria-current={isCurrent ? "page" : undefined}
+                aria-current={isCurrent ? "true" : undefined}
                 onClick={() => setOpen(false)}
                 className={cn(
                   "flex min-h-11 items-center rounded-lg px-3 text-sm transition-colors hover:bg-surface-4",

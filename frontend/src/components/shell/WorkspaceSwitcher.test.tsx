@@ -43,11 +43,13 @@ describe("WorkspaceSwitcher", () => {
     );
   });
 
+  // "true", not "page": the workspace link isn't the page you're on (that's
+  // usually a doc in it), and the rail already marks the current page.
   it("marks the current workspace", async () => {
     await userEvent.click(renderSwitcher());
     expect(screen.getByRole("link", { name: "Preview workspace" })).toHaveAttribute(
       "aria-current",
-      "page",
+      "true",
     );
     expect(screen.getByRole("link", { name: "Second workspace" })).not.toHaveAttribute(
       "aria-current",
