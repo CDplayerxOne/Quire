@@ -4,6 +4,7 @@ import { URL as NodeURL, fileURLToPath } from "node:url";
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { twMerge } from "tailwind-merge";
 import { describe, expect, it, vi } from "vitest";
 
 import { Button, buttonVariants } from "./button";
@@ -87,6 +88,21 @@ describe("buttonVariants", () => {
 
   const variants = ["primary", "secondary", "ghost", "destructive"] as const;
   const sizes = ["default", "lg", "icon"] as const;
+
+  it("returns classes that don't conflict, so links can use it without cn()", () => {
+    for (const variant of variants) {
+      for (const size of sizes) {
+        const classes = buttonVariants({ variant, size });
+        expect(twMerge(classes), `${variant}/${size}`).toBe(classes);
+      }
+    }
+  });
+
+  it("makes icon buttons round", () => {
+    const classes = buttonVariants({ size: "icon" }).split(/\s+/);
+    expect(classes).toContain("rounded-full");
+    expect(classes).not.toContain("rounded-lg");
+  });
 
   it("uses only Quire colour tokens in every variant and size", () => {
     for (const variant of variants) {

@@ -16,17 +16,19 @@ const variants = {
     "border border-destructive-line bg-transparent font-medium text-destructive hover:bg-surface-3",
 };
 
+// Radius lives in the sizes, not the base, so buttonVariants() never returns two
+// conflicting radius classes when it's used without cn().
 const sizes = {
-  default: "h-8 px-3",
+  default: "h-8 rounded-lg px-3",
   // Main calls to action.
-  lg: "h-11 px-5",
+  lg: "h-11 rounded-lg px-5",
   // Icon-only: pass an aria-label.
   icon: "size-11 rounded-full",
 };
 
 const buttonVariants = cva(
   // 44px touch targets on phones and touch screens, whatever the size.
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
