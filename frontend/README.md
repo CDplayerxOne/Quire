@@ -19,6 +19,48 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 
 The backend must be running separately. See [backend/README.md](../backend/README.md) for PostgreSQL, migrations, Clerk, Gemini and S3 configuration.
 
+### Sign-in (Better Auth)
+
+Quire signs people in with Google through [Better Auth](https://www.better-auth.com/), which runs inside Next.js at `/api/auth/*`. Add these to `.env.local` as well:
+
+```env
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
+BETTER_AUTH_SECRET=<random string of at least 32 characters>
+BETTER_AUTH_URL=http://localhost:3000
+GOOGLE_CLIENT_ID=<OAuth client ID>.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=<OAuth client secret>
+```
+
+| Variable | What it is |
+|---|---|
+| `DATABASE_URL` | The same Postgres database as the backend. The backend's SQLAlchemy form (`postgresql+psycopg://…`) works; the driver part is stripped for Node. |
+| `BETTER_AUTH_SECRET` | Signs and encrypts session cookies, and encrypts the API token signing keys. Generate one with `openssl rand -base64 32`. |
+| `BETTER_AUTH_URL` | The address the app is served from, without a trailing slash. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | A Google OAuth client of type "Web application" from the [Google Cloud console](https://console.cloud.google.com/apis/credentials). |
+
+In the Google OAuth client, add `http://localhost:3000` as an authorised JavaScript origin and `http://localhost:3000/api/auth/callback/google` as an authorised redirect URI (use your own `BETTER_AUTH_URL` in other environments).
+
+None of these are needed to build the app or run the tests: the auth instance is created the first time a request uses it, and a missing variable is named in the error then. Pages that only look for a session don't need them either while nobody is signed in.
+
+Better Auth keeps its data in `auth_user`, `auth_session`, `auth_account`, `auth_verification` and `auth_jwks` (prefixed because the backend already has a `user` table). The backend's Alembic migrations create those tables: run `alembic upgrade head` in `backend/` (see [backend/README.md](../backend/README.md)). Don't run Better Auth's own `migrate` or `generate` commands; Alembic owns the schema. Clerk is still used by the legacy pages until it's removed.
+
+### Calling the API
+
+The backend doesn't read the session cookie. Instead, Better Auth's JWT plugin issues short-lived tokens that the FastAPI backend verifies:
+
+| | |
+|---|---|
+| Algorithm | EdDSA with an Ed25519 key, `kid` in the header |
+| Public keys (JWKS) | `GET /api/auth/jwks` |
+| `iss` | `BETTER_AUTH_URL` |
+| `aud` | `quire-api` |
+| `exp` | 15 minutes after issue |
+| Claims | `sub` (the Better Auth user id), `email`, `name` |
+
+On the server, `getApiToken()` from `src/lib/session.ts` returns a token for the signed-in user (or `null`); send it as `Authorization: Bearer <token>`. In the browser, `GET /api/auth/token` returns `{ token }`. Get a new token for each request rather than storing one. The signing keys are kept, encrypted with `BETTER_AUTH_SECRET`, in `auth_jwks`, so changing the secret means clearing that table.
+
+To see the sign-in page, run `npm run dev` and open [http://localhost:3000/sign-in](http://localhost:3000/sign-in). It renders without any of the variables above; pressing **Continue with Google** needs them.
+
 ## Run locally
 
 ```powershell
