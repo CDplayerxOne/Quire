@@ -120,6 +120,9 @@ test.describe("Sign in", () => {
       }),
     ).toBeVisible();
     expect(body).toMatchObject({ email: "ada@example.com", password: "wrong password" });
+    // The button was disabled while waiting; focus goes to the field to fix.
+    await expect(page.getByLabel("Password")).toBeFocused();
+    await expect(page.getByLabel("Password")).toHaveAttribute("aria-invalid", "true");
   });
 
   test("creates an account, and explains a taken username", async ({ page }) => {
@@ -132,6 +135,7 @@ test.describe("Sign in", () => {
     await page.goto("/sign-in?callbackURL=%2Fdashboard");
     await page.getByRole("link", { name: "Create an account" }).click();
     await expect(page).toHaveURL(/\/sign-in\?mode=sign-up&callbackURL=%2Fdashboard$/);
+    await expect(page).toHaveTitle("Create an account · Quire");
     await expect(
       page.getByRole("heading", { level: 1, name: "Create your Quire account" }),
     ).toBeVisible();
@@ -144,6 +148,7 @@ test.describe("Sign in", () => {
     await expect(
       page.getByRole("alert").filter({ hasText: "That username is taken. Try another." }),
     ).toBeVisible();
+    await expect(page.getByLabel("Username")).toBeFocused();
     expect(body).toEqual({
       username: "ada_l",
       name: "ada_l",
