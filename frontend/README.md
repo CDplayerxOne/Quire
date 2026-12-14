@@ -24,7 +24,7 @@ The backend must be running separately. See [backend/README.md](../backend/READM
 Quire signs people in with Google through [Better Auth](https://www.better-auth.com/), which runs inside Next.js at `/api/auth/*`. Add these to `.env.local` as well:
 
 ```env
-DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/quire
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
 BETTER_AUTH_SECRET=<random string of at least 32 characters>
 BETTER_AUTH_URL=http://localhost:3000
 GOOGLE_CLIENT_ID=<OAuth client ID>.apps.googleusercontent.com
