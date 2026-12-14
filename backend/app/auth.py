@@ -28,6 +28,13 @@ logger = logging.getLogger(__name__)
 ALGORITHM = "EdDSA"
 REQUIRED_CLAIMS = ["exp", "iat", "sub", "iss", "aud"]
 
+# Cached keys are refetched once they are this old, so a key Better Auth no
+# longer publishes (rotated out or revoked) stops verifying tokens.
+JWKS_MAX_AGE = 600.0
+# After a failed fetch with no keys cached, requests fail fast for this long
+# instead of each one waiting on its own fetch timeout.
+JWKS_FAILURE_BACKOFF = 5.0
+
 INVALID_TOKEN_DETAIL = "Sign-in missing or expired. Sign in again."
 UNAVAILABLE_DETAIL = "Sign-in service unavailable"
 
@@ -70,11 +77,15 @@ def _ed25519_keys(jwks: Jwks) -> dict[str, jwt.PyJWK]:
 
 
 class JwksCache:
-    """Holds the signing keys and refetches them when a token names an unknown kid.
+    """Holds the signing keys and refetches them when needed, within bounds.
 
-    The first token loads the keys. After that, an unknown kid (a rotated key)
-    triggers a refetch at most once per `min_refetch_interval`, so tokens with
-    made-up key ids can't turn into a flood of requests to the auth server.
+    The first token loads the keys. If that fails, requests fail fast for
+    `failure_backoff` seconds before the next attempt. Once loaded, the keys
+    are refetched when a token names an unknown kid (a rotated key) or when
+    they are older than `max_age` (so a key that is no longer published stops
+    working). Those refetches happen at most once per `min_refetch_interval`,
+    so tokens with made-up key ids can't flood the auth server. If a refresh
+    fails, the cached keys keep working until the next one succeeds.
     """
 
     def __init__(
@@ -83,42 +94,70 @@ class JwksCache:
         fetcher: JwksFetcher = fetch_jwks,
         min_refetch_interval: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
+        max_age: float = JWKS_MAX_AGE,
+        failure_backoff: float = JWKS_FAILURE_BACKOFF,
     ) -> None:
         self._url = url
         self._fetcher = fetcher
         self._min_refetch_interval = min_refetch_interval
+        self._max_age = max_age
+        self._failure_backoff = failure_backoff
         self._clock = clock
         self._keys: dict[str, jwt.PyJWK] = {}
-        self._loaded = False
+        self._loaded_at: float | None = None
+        self._load_failed_at: float | None = None
         self._last_refetch: float | None = None
+        # Fetches are blocking and dependencies run in a thread pool, so one
+        # lock makes concurrent requests share a fetch instead of each doing one.
         self._lock = threading.Lock()
 
     def get_key(self, kid: str) -> jwt.PyJWK:
         with self._lock:
-            if kid not in self._keys:
-                if not self._loaded:
-                    self._fetch()
-                elif self._may_refetch():
-                    self._last_refetch = self._clock()
-                    self._fetch()
+            now = self._clock()
+            if self._loaded_at is None:
+                self._load(now)
+            elif self._needs_refetch(kid, now):
+                self._refetch(kid, now)
             key = self._keys.get(kid)
         if key is None:
             raise InvalidTokenError("unknown kid")
         return key
 
-    def _may_refetch(self) -> bool:
-        if self._last_refetch is None:
-            return True
-        return self._clock() - self._last_refetch >= self._min_refetch_interval
+    def _load(self, now: float) -> None:
+        failed_at = self._load_failed_at
+        if failed_at is not None and now - failed_at < self._failure_backoff:
+            raise JwksUnavailableError
+        try:
+            self._fetch(now)
+        except JwksUnavailableError:
+            self._load_failed_at = now
+            raise
 
-    def _fetch(self) -> None:
+    def _needs_refetch(self, kid: str, now: float) -> bool:
+        assert self._loaded_at is not None
+        if self._last_refetch is not None and (
+            now - self._last_refetch < self._min_refetch_interval
+        ):
+            return False
+        return kid not in self._keys or now - self._loaded_at >= self._max_age
+
+    def _refetch(self, kid: str, now: float) -> None:
+        self._last_refetch = now
+        try:
+            self._fetch(now)
+        except JwksUnavailableError:
+            # Only a token that needs a key we don't have can't be checked.
+            if kid not in self._keys:
+                raise
+
+    def _fetch(self, now: float) -> None:
         try:
             jwks = self._fetcher(self._url)
         except Exception as error:
             logger.warning("Could not fetch the JWKS from %s: %s", self._url, type(error).__name__)
             raise JwksUnavailableError from error
         self._keys = _ed25519_keys(jwks)
-        self._loaded = True
+        self._loaded_at = now
 
 
 def verify_token(token: str, cache: JwksCache, settings: AuthSettings) -> dict[str, Any]:

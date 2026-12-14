@@ -78,8 +78,8 @@ The token contract, which the frontend's jwt plugin must match:
 | Lifetime | 15 minutes; `exp` and `iat` are required | set in the frontend |
 | Claims | `sub` (Better Auth user id), `email`, `name` | set in the frontend |
 
-- A missing, malformed, expired or wrongly signed token gets `401` with `WWW-Authenticate: Bearer`. If the JWKS can't be fetched, requests get `503`.
-- Keys are cached. A token signed with an unknown `kid` (a rotated key) refetches the JWKS, at most once a minute.
+- A missing, malformed, expired or wrongly signed token gets `401` with `WWW-Authenticate: Bearer`. If the JWKS can't be fetched and no keys are cached, requests get `503`, and the next fetch waits 5 seconds.
+- Keys are cached. A token signed with an unknown `kid` (a rotated key) refetches the JWKS, at most once a minute. Keys are also refetched once they are 10 minutes old, so a key Better Auth stops publishing stops working; if that refetch fails, the cached keys keep working.
 - The first request from a new Better Auth user creates a row in `user`, linked by `user.auth_user_id`. A row from before Better Auth with the same email and no `auth_user_id` is linked instead.
 - `get_current_user_id` still returns the user's integer id, so routers don't change. `GET /me` returns the signed-in user.
 
