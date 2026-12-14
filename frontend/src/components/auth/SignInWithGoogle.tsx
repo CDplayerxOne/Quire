@@ -8,6 +8,15 @@ import { authClient } from "@/lib/auth-client";
 import { safeCallbackURL } from "@/lib/safe-redirect";
 
 const ERROR_MESSAGE = "Couldn't sign in with Google. Try again.";
+// Better Auth sends this when the email belongs to an account it won't join to
+// Google, because that account's email isn't verified (a password account).
+const NOT_LINKED_MESSAGE =
+  "There's already a Quire account with that email. Sign in with your username or email and password instead.";
+
+function messageForCallbackError(error: string | null): string | null {
+  if (error === null) return null;
+  return error === "account_not_linked" ? NOT_LINKED_MESSAGE : ERROR_MESSAGE;
+}
 
 /**
  * Starts Google sign-in. Reads `callbackURL` (where to go after) and `error`
@@ -17,11 +26,11 @@ export function SignInWithGoogle() {
   const searchParams = useSearchParams();
   const callbackURL = safeCallbackURL(searchParams.get("callbackURL"));
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(searchParams.has("error"));
+  const [message, setMessage] = useState(messageForCallbackError(searchParams.get("error")));
 
   async function signIn() {
     setPending(true);
-    setFailed(false);
+    setMessage(null);
     try {
       // On success the client sends the browser to Google, so pending stays on.
       const { error } = await authClient.signIn.social({
@@ -34,7 +43,7 @@ export function SignInWithGoogle() {
       // A network failure is reported the same way as a refused request.
     }
     setPending(false);
-    setFailed(true);
+    setMessage(ERROR_MESSAGE);
   }
 
   return (
@@ -42,9 +51,9 @@ export function SignInWithGoogle() {
       <Button size="lg" className="w-full" disabled={pending} onClick={signIn}>
         {pending ? "Redirecting to Google…" : "Continue with Google"}
       </Button>
-      {failed && (
+      {message && (
         <p role="alert" className="text-sm text-body">
-          {ERROR_MESSAGE}
+          {message}
         </p>
       )}
     </div>

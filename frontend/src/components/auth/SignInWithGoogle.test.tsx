@@ -88,4 +88,23 @@ describe("SignInWithGoogle", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(ERROR);
     expect(screen.getByRole("alert")).not.toHaveTextContent("access_denied");
   });
+
+  it("explains that the email already has a password account", () => {
+    // Better Auth won't join a Google sign-in to an account whose email isn't verified.
+    withSearch("error=account_not_linked");
+    render(<SignInWithGoogle />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "There's already a Quire account with that email. Sign in with your username or email and password instead.",
+    );
+  });
+
+  it("replaces that explanation when a new try fails for another reason", async () => {
+    withSearch("error=account_not_linked");
+    social.mockResolvedValue({ data: null, error: { status: 500, message: "boom" } } as never);
+    render(<SignInWithGoogle />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(ERROR);
+  });
 });
