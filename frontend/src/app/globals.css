@@ -95,10 +95,6 @@
   --color-destructive: var(--q-destructive);
   --color-destructive-line: var(--q-destructive-line);
 
-  /* RE:ZERO pages, remove with them. */
-  --color-background: var(--q-ground);
-  --color-foreground: var(--q-text);
-
   --font-sans: var(--font-instrument-sans), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
 }
