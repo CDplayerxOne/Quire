@@ -32,7 +32,9 @@ export const API_TOKEN_AUDIENCE = "quire-api";
 
 /** Builds a Better Auth instance. Tests pass the memory adapter; the app uses getAuth(). */
 export function createAuth({ database, env }: CreateAuthOptions) {
-  const baseURL = required(env, "BETTER_AUTH_URL");
+  // Better Auth drops a trailing slash from its base URL; the issuer must match
+  // it, since the backend compares iss with BETTER_AUTH_URL the same way.
+  const baseURL = required(env, "BETTER_AUTH_URL").replace(/\/+$/, "");
   return betterAuth({
     baseURL,
     secret: required(env, "BETTER_AUTH_SECRET"),
