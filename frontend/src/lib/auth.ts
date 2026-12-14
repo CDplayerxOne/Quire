@@ -58,6 +58,21 @@ export type Auth = ReturnType<typeof createAuth>;
 
 let instance: Auth | undefined;
 
+// Dev reloads evaluate this module again, and each copy would open its own pool
+// and leave the old one's connections behind. The pool lives on globalThis so
+// every copy shares it.
+const poolHolder = globalThis as typeof globalThis & {
+  quireAuthPool?: { connectionString: string; pool: Pool };
+};
+
+function sharedPool(connectionString: string): Pool {
+  const held = poolHolder.quireAuthPool;
+  if (held?.connectionString === connectionString) return held.pool;
+  const pool = new Pool({ connectionString });
+  poolHolder.quireAuthPool = { connectionString, pool };
+  return pool;
+}
+
 /**
  * The app's Better Auth instance, created on first use. Nothing runs at import,
  * so `next build` and the e2e tests work without any auth environment variables.
@@ -68,7 +83,7 @@ export function getAuth(): Auth {
     const env = Object.fromEntries(
       AUTH_ENV_NAMES.map((name) => [name, process.env[name]]),
     ) as AuthEnv;
-    instance = createAuth({ database: new Pool({ connectionString }), env });
+    instance = createAuth({ database: sharedPool(connectionString), env });
   }
   return instance;
 }

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { memoryAdapter, type MemoryDB } from "better-auth/adapters/memory";
+import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAuth, getAuth, type AuthEnv } from "./auth";
@@ -123,5 +124,15 @@ describe("getAuth", () => {
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     // A pg Pool connects on first query, so creating it opens no connection.
     expect(getAuth()).toBe(getAuth());
+  });
+
+  it("keeps one database pool when the module is loaded again, as a dev reload does", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/quire");
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const first = (await import("./auth")).getAuth().options.database;
+    vi.resetModules();
+    const second = (await import("./auth")).getAuth().options.database;
+    expect(second).toBeInstanceOf(Pool);
+    expect(second).toBe(first);
   });
 });
