@@ -51,6 +51,7 @@ class SigningKey:
         claims: dict[str, Any] = {
             "sub": "ba-user-1",
             "email": "ada@example.com",
+            "emailVerified": True,
             "name": "Ada Lovelace",
             "iss": ISSUER,
             "aud": AUDIENCE,

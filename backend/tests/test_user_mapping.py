@@ -83,23 +83,76 @@ def test_same_subject_reuses_the_user(
     assert len(users_with_email(db_engine, f"same-{tag}@example.com")) == 1
 
 
-def test_existing_unlinked_row_is_linked_by_email(
-    client: TestClient, key: SigningKey, tag: str, db_engine: Engine
-) -> None:
-    email = f"legacy-{tag}@example.com"
-    with Session(db_engine) as session:
+def add_legacy_user(engine: Engine, email: str, tag: str) -> int:
+    """A row from before Better Auth: it has an email but no auth_user_id."""
+    with Session(engine) as session:
         legacy = User(email=email, username="legacy", clerk_id=f"user_{tag}")
         session.add(legacy)
         session.commit()
-        legacy_id = legacy.id
+        assert legacy.id is not None
+        return legacy.id
 
-    response = me(client, key.token(sub=f"ba-{tag}", email=email.upper()))
+
+def test_existing_unlinked_row_is_linked_by_verified_email(
+    client: TestClient, key: SigningKey, tag: str, db_engine: Engine
+) -> None:
+    email = f"legacy-{tag}@example.com"
+    legacy_id = add_legacy_user(db_engine, email, tag)
+
+    response = me(client, key.token(sub=f"ba-{tag}", email=email.upper(), emailVerified=True))
 
     assert response.status_code == 200
     assert response.json()["id"] == legacy_id
     [user] = users_with_email(db_engine, email)
     assert user.auth_user_id == f"ba-{tag}"
     assert user.clerk_id == f"user_{tag}"
+
+
+@pytest.mark.parametrize(
+    "email_verified",
+    [False, None, "true", 1],
+    ids=["false", "missing", "string", "number"],
+)
+def test_unverified_email_does_not_link_an_existing_row(
+    client: TestClient, key: SigningKey, tag: str, db_engine: Engine, email_verified: object
+) -> None:
+    email = f"legacy-{tag}@example.com"
+    legacy_id = add_legacy_user(db_engine, email, tag)
+
+    response = me(client, key.token(sub=f"ba-{tag}", email=email, emailVerified=email_verified))
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "An account with this email already exists. Sign in with Google to link it."
+    )
+    [user] = users_with_email(db_engine, email)
+    assert user.id == legacy_id
+    assert user.auth_user_id is None
+
+
+def test_unverified_new_email_creates_a_user(
+    client: TestClient, key: SigningKey, tag: str, db_engine: Engine
+) -> None:
+    email = f"password-{tag}@example.com"
+
+    response = me(client, key.token(sub=f"ba-{tag}", email=email, emailVerified=False))
+
+    assert response.status_code == 200
+    [user] = users_with_email(db_engine, email)
+    assert response.json()["id"] == user.id
+    assert user.auth_user_id == f"ba-{tag}"
+
+
+def test_linked_user_keeps_its_row_with_an_unverified_token(
+    client: TestClient, key: SigningKey, tag: str, db_engine: Engine
+) -> None:
+    email = f"linked-{tag}@example.com"
+    first = me(client, key.token(sub=f"ba-{tag}", email=email, emailVerified=True)).json()
+
+    response = me(client, key.token(sub=f"ba-{tag}", email=email, emailVerified=None))
+
+    assert response.status_code == 200
+    assert response.json()["id"] == first["id"]
 
 
 def test_row_linked_to_another_subject_is_not_taken_over(

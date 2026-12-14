@@ -17,6 +17,10 @@ class EmailLinkedElsewhereError(Exception):
     """The email's row already belongs to a different Better Auth user."""
 
 
+class UnverifiedEmailError(Exception):
+    """The email matches an unlinked row, but the token doesn't vouch for the email."""
+
+
 def user_for_claims(session: Session, claims: dict[str, Any]) -> User:
     auth_user_id: str = claims["sub"]
 
@@ -32,11 +36,15 @@ def user_for_claims(session: Session, claims: dict[str, Any]) -> User:
 
     existing = session.exec(select(User).where(func.lower(User.email) == email.lower())).first()
     if existing is not None:
-        # Only rows nobody has claimed yet (from before Better Auth) are linked.
-        # This trusts the token's email: Google sign-in is the only way in, and
-        # the token doesn't yet say whether Google verified the address.
+        # Only rows nobody has claimed yet (from before Better Auth) are linked,
+        # and only when Better Auth says the address is verified. Anyone can
+        # create a password account with someone else's email, so an
+        # unverified claim must never reach that row's data. A second row with
+        # the same email isn't an option either: user.email is unique.
         if existing.auth_user_id is not None:
             raise EmailLinkedElsewhereError
+        if claims.get("emailVerified") is not True:
+            raise UnverifiedEmailError
         existing.auth_user_id = auth_user_id
         user = existing
     else:

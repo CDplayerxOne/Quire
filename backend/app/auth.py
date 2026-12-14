@@ -19,7 +19,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from .config import AuthSettings, auth_settings
 from .db.database import SessionDep
 from .db.models import User
-from .services.auth_users import EmailLinkedElsewhereError, MissingEmailError, user_for_claims
+from .services.auth_users import (
+    EmailLinkedElsewhereError,
+    MissingEmailError,
+    UnverifiedEmailError,
+    user_for_claims,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -247,6 +252,11 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This email belongs to another account. Sign in with that account.",
+        ) from error
+    except UnverifiedEmailError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists. Sign in with Google to link it.",
         ) from error
 
 
