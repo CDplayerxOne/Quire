@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { memoryAdapter, type MemoryDB } from "better-auth/adapters/memory";
 import { makeSignature } from "better-auth/crypto";
-import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
+import { createLocalJWKSet, decodeJwt, jwtVerify, type JSONWebKeySet } from "jose";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -156,6 +156,17 @@ describe("createAuth", () => {
     expect(payload.iat).toEqual(expect.any(Number));
     expect(payload.exp! - payload.iat!).toBeLessThanOrEqual(15 * 60);
     expect(payload.exp! * 1000).toBeLessThanOrEqual(Date.now() + 15 * 60 * 1000);
+  });
+
+  it("uses BETTER_AUTH_URL without a trailing slash as the issuer, as the backend does", async () => {
+    const db = emptyDb();
+    const auth = createAuth({
+      database: memoryAdapter(db),
+      env: { ...env, BETTER_AUTH_URL: `${BASE_URL}/` },
+    });
+    const { headers } = await signIn(auth, db);
+    const { token } = await auth.api.getToken({ headers });
+    expect(decodeJwt(token).iss).toBe(BASE_URL);
   });
 
   it("refuses a token without a live session", async () => {
