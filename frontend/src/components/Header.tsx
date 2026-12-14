@@ -12,8 +12,13 @@ const hasValidClerkKey = Boolean(
 export default function Header() {
   const pathname = usePathname() ?? "";
 
-  // Workspace pages and dev previews bring their own shell.
-  if (pathname.startsWith("/workspace") || pathname.startsWith("/dev")) return null;
+  // Workspace pages, dev previews and sign-in bring their own shell.
+  if (
+    pathname.startsWith("/workspace") ||
+    pathname.startsWith("/dev") ||
+    pathname === "/sign-in"
+  )
+    return null;
 
   return (
     <header className="border-b bg-background/80 backdrop-blur">

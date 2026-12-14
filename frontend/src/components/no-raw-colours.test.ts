@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // DESIGN.md: components read tokens and never hard-code colours.
 // Quire components are checked here; legacy RE:ZERO ones join as they're replaced.
 const componentsDir = fileURLToPath(new URL(".", import.meta.url));
-const CHECKED = ["brand", "shell", "ui/button.tsx"];
+const CHECKED = ["auth", "brand", "shell", "ui/button.tsx"];
 
 const RAW_COLOUR = [
   { name: "hex colour", pattern: /#[0-9a-fA-F]{3,8}\b/ },

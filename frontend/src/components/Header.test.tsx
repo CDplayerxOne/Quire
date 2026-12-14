@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({ usePathname: vi.fn() }));
 
 // The legacy RE:ZERO header must stay out of pages that bring their own shell.
 describe("Header", () => {
-  it.each(["/workspace/1", "/dev/shell"])("is hidden on %s", (path) => {
+  it.each(["/workspace/1", "/dev/shell", "/sign-in"])("is hidden on %s", (path) => {
     vi.mocked(usePathname).mockReturnValue(path);
     render(<Header />);
     expect(screen.queryByRole("banner")).not.toBeInTheDocument();
