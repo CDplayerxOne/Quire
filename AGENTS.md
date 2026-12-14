@@ -25,8 +25,9 @@ backend/     FastAPI + SQLModel + Alembic (Python 3.11+). Postgres with pgvector
   app/services/   RAG.py, document_processor.py, embeddings.py (chunking + embeddings: reusable for the Vault)
   migrations/     Alembic versions
 frontend/    Next.js 16 (App Router) + React 19 + Tailwind v4 + TanStack Query + lucide-react
-  src/app/        dashboard, sign-in/up (Clerk), workspace/[id] (chat, files, clips)
-  src/components/ files, messages, onboarding, ui, workspace shell
+  src/app/        placeholder home, sign-in (Better Auth), api/auth, dev/shell preview
+  src/components/ auth, brand, shell (rail, top bar), ui, providers
+  src/lib/        auth (Better Auth server + client), session, safe-redirect
 docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 ```
 
@@ -34,7 +35,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 
 | Area | Today (RE:ZERO) | Target (Quire) |
 |---|---|---|
-| Auth | Clerk (webhook syncs users) | Better Auth (in Next.js) with Google sign-in; FastAPI verifies its session token. No Clerk. |
+| Auth | Frontend: Better Auth (done). Backend: Clerk (webhook syncs users) | Better Auth (in Next.js) with Google sign-in; FastAPI verifies its session token. No Clerk. |
 | AI | Google Gemini (`google-genai`) | Claude API, bring-your-own-key for now |
 | Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), Vault sources, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |

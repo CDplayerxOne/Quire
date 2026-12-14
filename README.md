@@ -32,16 +32,16 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 |---|---|---|
 | Frontend | Next.js 16, React 19, Tailwind v4, TanStack Query | Same, styled with the Quire design system |
 | Backend | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 (kept) |
-| Auth | Clerk | Better Auth in Next.js with Google sign-in; FastAPI verifies the session token |
+| Auth | Better Auth in Next.js with Google sign-in; the backend still checks Clerk tokens | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed tokens |
 | AI | Google Gemini | Claude API, bring your own key |
 
 ## Current implementation (RE:ZERO)
 
-These pieces exist today. Some will carry over into Quire's Vault.
+These pieces exist today in the backend. Some will carry over into Quire's Vault. The RE:ZERO pages that used them (dashboard, workspace chat, files and clips) have been removed from the frontend, so nothing calls these endpoints until Quire's own screens land.
 
-- **File uploads:** the frontend uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
+- **File uploads:** the client uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
 - **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.
-- **Streaming:** responses stream over server-sent events into the TanStack Query cache. Unfinished markdown is closed on the fly while rendering.
+- **Streaming:** responses stream over server-sent events.
 - **Users:** a Clerk webhook copies new users into the database. (This goes away when Clerk is replaced.)
 
 ## Running the current code
@@ -54,7 +54,8 @@ Install the following before starting the application:
 - Node.js 20 or newer and npm
 - PostgreSQL with the `pgvector` extension
 - An AWS S3 bucket
-- A Clerk application
+- A Clerk application (backend only, until the backend verifies Better Auth tokens)
+- A Google OAuth client for sign-in (see [frontend/README.md](frontend/README.md#sign-in-better-auth))
 - A Google Gemini API key
 
 ### Setup
@@ -168,11 +169,14 @@ alembic upgrade head
 Create [frontend/.env.local](frontend/.env.local):
 
 ```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
-NEXT_PUBLIC_API_URL=http://localhost:8000
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
+BETTER_AUTH_SECRET=<random string of at least 32 characters>
+BETTER_AUTH_URL=http://localhost:3000
+GOOGLE_CLIENT_ID=<OAuth client ID>.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=<OAuth client secret>
 ```
 
-Use the Clerk keys from the same Clerk application. Configure a Clerk webhook to call the backend user webhook endpoint if user synchronization is enabled.
+Sign-in uses Better Auth with Google. [frontend/README.md](frontend/README.md#sign-in-better-auth) explains each variable and how to set up the Google OAuth client.
 
 ### Run locally
 
@@ -205,4 +209,4 @@ Open [http://localhost:3000](http://localhost:3000). The backend API and interac
 
 If the backend cannot connect to PostgreSQL, verify that PostgreSQL is running, the `rezero` database exists, the `DATABASE_URL` in [backend/.env](backend/.env) is correct, and the `vector` extension is enabled.
 
-If authentication or file uploads fail, verify the Clerk, Gemini, and S3 values in [backend/.env](backend/.env) and the publishable Clerk key in [frontend/.env.local](frontend/.env.local).
+If authentication or file uploads fail, verify the Clerk, Gemini, and S3 values in [backend/.env](backend/.env) and the sign-in values in [frontend/.env.local](frontend/.env.local).
