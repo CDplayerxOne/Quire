@@ -1,10 +1,13 @@
 import { render, screen, within } from "@testing-library/react";
-import { useRouter, useSearchParams } from "next/navigation";
+import userEvent from "@testing-library/user-event";
+import { useRouter } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { authClient } from "@/lib/auth-client";
 
 import { SignInScreen } from "./SignInScreen";
 
-vi.mock("next/navigation", () => ({ useSearchParams: vi.fn(), useRouter: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: vi.fn() }));
 vi.mock("@/lib/auth-client", () => ({
   authClient: {
     signIn: { social: vi.fn(), email: vi.fn(), username: vi.fn() },
@@ -13,9 +16,6 @@ vi.mock("@/lib/auth-client", () => ({
 }));
 
 beforeEach(() => {
-  vi.mocked(useSearchParams).mockReturnValue(
-    new URLSearchParams() as ReturnType<typeof useSearchParams>,
-  );
   vi.mocked(useRouter).mockReturnValue({ replace: vi.fn() } as unknown as ReturnType<
     typeof useRouter
   >);
@@ -58,5 +58,27 @@ describe("SignInScreen", () => {
       "href",
       "/sign-in",
     );
+  });
+
+  it.each([
+    ["sign-in", "/sign-in?callbackURL=%2Fw%2F1"],
+    ["sign-up", "/sign-in?mode=sign-up&callbackURL=%2Fw%2F1"],
+  ] as const)("sends a failed Google sign-in back to %s", async (mode, errorCallbackURL) => {
+    const social = vi.mocked(authClient.signIn.social);
+    social.mockReturnValue(new Promise(() => {}) as never);
+    render(<SignInScreen mode={mode} callbackURL="/w/1" />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+
+    expect(social).toHaveBeenCalledWith({
+      provider: "google",
+      callbackURL: "/w/1",
+      errorCallbackURL,
+    });
+  });
+
+  it("explains an error Google sent back", () => {
+    render(<SignInScreen mode="sign-in" callbackURL="/" callbackError="access_denied" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't sign in with Google. Try again.");
   });
 });

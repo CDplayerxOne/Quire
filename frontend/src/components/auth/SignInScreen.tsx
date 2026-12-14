@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { Suspense } from "react";
 
 import { Logo } from "@/components/brand/Logo";
-import { Button } from "@/components/ui/button";
 
 import { PasswordSignInForm } from "./PasswordSignInForm";
 import { PasswordSignUpForm } from "./PasswordSignUpForm";
@@ -27,13 +25,15 @@ interface SignInScreenProps {
   mode: SignInMode;
   /** Where to go after, already checked with safeCallbackURL. */
   callbackURL: string;
+  /** The `error` Better Auth sent back after a failed Google sign-in, if any. */
+  callbackError?: string;
 }
 
 /**
  * The sign-in page: the logo lockup (DESIGN.md, Logo), a heading, Google, then
  * a username-or-email and password form. `mode` switches to creating an account.
  */
-export function SignInScreen({ mode, callbackURL }: SignInScreenProps) {
+export function SignInScreen({ mode, callbackURL, callbackError }: SignInScreenProps) {
   const signingUp = mode === "sign-up";
   return (
     <main className="flex min-h-dvh items-center justify-center bg-ground px-6 py-12">
@@ -58,16 +58,11 @@ export function SignInScreen({ mode, callbackURL }: SignInScreenProps) {
           </p>
         </div>
         <div className="flex flex-col gap-6">
-          {/* The button reads the query string, so it renders on the client. */}
-          <Suspense
-            fallback={
-              <Button size="lg" className="w-full" disabled>
-                Continue with Google
-              </Button>
-            }
-          >
-            <SignInWithGoogle />
-          </Suspense>
+          <SignInWithGoogle
+            callbackURL={callbackURL}
+            errorCallbackURL={hrefFor(mode, callbackURL)}
+            callbackError={callbackError}
+          />
           <div className="flex items-center gap-3 text-sm text-muted">
             <span aria-hidden="true" className="h-px flex-1 bg-line" />
             <span>or</span>

@@ -1,13 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import SignInPage from "./page";
+import userEvent from "@testing-library/user-event";
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ replace: vi.fn() }),
-}));
-vi.mock("@/lib/auth-client", () => ({ authClient: {} }));
+import { authClient } from "@/lib/auth-client";
+
+import SignInPage, { generateMetadata } from "./page";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock("@/lib/auth-client", () => ({ authClient: { signIn: { social: vi.fn() } } }));
 
 async function renderPage(searchParams: Record<string, string | string[]>) {
   render(await SignInPage({ searchParams: Promise.resolve(searchParams) }));
@@ -42,5 +43,32 @@ describe("/sign-in", () => {
       "href",
       "/sign-in?mode=sign-up",
     );
+  });
+
+  it("gives Google the same callback as the form, even when it's repeated", async () => {
+    const social = vi.mocked(authClient.signIn.social);
+    social.mockReturnValue(new Promise(() => {}) as never);
+    await renderPage({ callbackURL: ["/a", "/b"] });
+
+    await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+
+    expect(social).toHaveBeenCalledWith(
+      expect.objectContaining({ callbackURL: "/", errorCallbackURL: "/sign-in" }),
+    );
+  });
+
+  it("explains an error Google sent back", async () => {
+    await renderPage({ error: "account_not_linked" });
+    expect(screen.getByRole("alert")).toHaveTextContent("There's already a Quire account");
+  });
+
+  it.each([
+    [{}, "Sign in · Quire"],
+    [{ mode: "sign-up" }, "Create an account · Quire"],
+  ])("titles the page for its mode (%o)", async (searchParams, title) => {
+    // The route announcer reads the title, so switching modes is announced.
+    expect(await generateMetadata({ searchParams: Promise.resolve(searchParams) })).toEqual({
+      title,
+    });
   });
 });
