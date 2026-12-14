@@ -61,6 +61,19 @@ describe("createAuth", () => {
     );
   });
 
+  it("sends a failed Google callback back to sign-in with the error", async () => {
+    // An expired or forged state fails before any request to Google is made.
+    const auth = createAuth({ database: memoryAdapter(emptyDb()), env });
+    const response = await auth.handler(
+      new Request(`${BASE_URL}/api/auth/callback/google?code=c&state=unknown`),
+    );
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location") ?? "", BASE_URL);
+    expect(location.origin).toBe(BASE_URL);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("error")).toBeTruthy();
+  });
+
   it("refuses email and password sign-up", async () => {
     const db = emptyDb();
     const auth = createAuth({ database: memoryAdapter(db), env });

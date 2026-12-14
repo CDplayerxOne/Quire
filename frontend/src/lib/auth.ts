@@ -41,6 +41,9 @@ export function createAuth({ database, env }: CreateAuthOptions) {
         prompt: "select_account",
       },
     },
+    // A callback that fails before its own errorCallbackURL is known (an expired
+    // or missing state) lands on sign-in, which explains it, not Better Auth's page.
+    onAPIError: { errorURL: "/sign-in" },
     // The backend already owns a `user` table, so Better Auth's tables get a prefix.
     user: { modelName: "auth_user" },
     session: { modelName: "auth_session" },
