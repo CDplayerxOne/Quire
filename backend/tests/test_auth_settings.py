@@ -34,16 +34,18 @@ def test_explicit_values_override_the_defaults() -> None:
     assert settings.audience == "other-api"
 
 
-def test_issuer_is_better_auth_url_exactly_as_the_frontend_signs_it() -> None:
-    # The frontend's jwt plugin sets iss to BETTER_AUTH_URL as written, so a
-    # trailing slash there must not make every token fail the issuer check.
+def test_issuer_drops_a_trailing_slash_like_the_frontend() -> None:
+    # The frontend strips trailing slashes from BETTER_AUTH_URL before using it
+    # as the jwt plugin's issuer, so a slash there must not make every token
+    # fail the issuer check.
     settings = load_auth_settings({"BETTER_AUTH_URL": " https://quire.example/ "})
     key = SigningKey(kid="key-1")
     cache = JwksCache(settings.jwks_url, fetcher=lambda url: {"keys": [key.jwk]})
 
-    claims = verify_token(key.token(iss="https://quire.example/"), cache, settings)
+    claims = verify_token(key.token(iss="https://quire.example"), cache, settings)
 
-    assert claims["iss"] == "https://quire.example/"
+    assert claims["iss"] == "https://quire.example"
+    assert settings.issuer == "https://quire.example"
     assert settings.jwks_url == "https://quire.example/api/auth/jwks"
 
 

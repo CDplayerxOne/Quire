@@ -73,7 +73,7 @@ The token contract, which the frontend's jwt plugin must match:
 |---|---|---|
 | Algorithm | EdDSA (Ed25519); keys have a `kid` | fixed |
 | Keys | JWKS at `{BETTER_AUTH_URL}/api/auth/jwks` | `AUTH_JWKS_URL` |
-| Issuer (`iss`) | the Better Auth URL, exactly as written in `BETTER_AUTH_URL` | `AUTH_ISSUER` (`BETTER_AUTH_URL`, default `http://localhost:3000`) |
+| Issuer (`iss`) | `BETTER_AUTH_URL` without a trailing slash | `AUTH_ISSUER` (`BETTER_AUTH_URL`, default `http://localhost:3000`) |
 | Audience (`aud`) | `quire-api` | `AUTH_AUDIENCE` |
 | Lifetime | 15 minutes; `exp` and `iat` are required | set in the frontend |
 | Claims | `sub` (Better Auth user id), `email`, `name` | set in the frontend |

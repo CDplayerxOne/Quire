@@ -33,11 +33,11 @@ class AuthSettings:
 def load_auth_settings(env: Mapping[str, str]) -> AuthSettings:
     # The frontend's jwt plugin uses BETTER_AUTH_URL as the issuer and serves
     # the keys under it, so one variable is enough for the usual setup. The
-    # issuer keeps any trailing slash: the frontend signs iss with the value
-    # exactly as written (trimmed), and the check is an exact match.
-    better_auth_url = env.get("BETTER_AUTH_URL", "").strip() or "http://localhost:3000"
+    # frontend drops trailing slashes from BETTER_AUTH_URL before signing iss,
+    # so do the same here; the issuer check itself is an exact match.
+    better_auth_url = env.get("BETTER_AUTH_URL", "").strip().rstrip("/") or "http://localhost:3000"
     return AuthSettings(
-        jwks_url=env.get("AUTH_JWKS_URL", f"{better_auth_url.rstrip('/')}/api/auth/jwks"),
+        jwks_url=env.get("AUTH_JWKS_URL", f"{better_auth_url}/api/auth/jwks"),
         issuer=env.get("AUTH_ISSUER", better_auth_url),
         audience=env.get("AUTH_AUDIENCE", "quire-api"),
     )
