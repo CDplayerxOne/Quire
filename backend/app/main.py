@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .db.database import create_db_and_tables
-from .routers import chats, files, me, messages, users, workspaces
+from .routers import chats, files, me, messages, workspaces
 
 
 @asynccontextmanager
@@ -15,7 +15,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Rezero API", version="0.1.0", lifespan=lifespan)
 
-app.include_router(users.router, tags=["users"])
 app.include_router(me.router)
 app.include_router(workspaces.router, tags=["workspaces"])
 app.include_router(files.router, tags=["files"])

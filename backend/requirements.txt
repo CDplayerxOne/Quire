@@ -7,8 +7,6 @@ python-dotenv
 pydantic-settings
 httpx
 PyJWT[crypto]==2.15.1
-clerk-backend-api
-svix
 boto3
 pymupdf
 google-genai

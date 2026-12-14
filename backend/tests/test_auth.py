@@ -128,3 +128,8 @@ def test_jwks_fetch_failure_returns_503(
 
 def test_existing_routes_use_the_same_check(client: TestClient) -> None:
     assert_rejected(client.get("/workspaces"))
+
+
+def test_clerk_webhook_is_gone(client: TestClient) -> None:
+    # Users are created on their first signed-in request now, not by a webhook.
+    assert client.post("/users", json={"type": "user.created"}).status_code == 404
