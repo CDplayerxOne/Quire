@@ -5,13 +5,13 @@ import type { ReactNode } from "react";
 import { Logo } from "@/components/brand/Logo";
 import { cn } from "@/lib/utils";
 
-export type RailPlace = "docs" | "vault";
+export type RailPlace = "docs" | "stacks";
 
 export interface RailProps {
   /** The place the current page belongs to, or null when it's neither. */
   active: RailPlace | null;
   docsHref: string;
-  vaultHref: string;
+  stacksHref: string;
   /** Usually an AccountButton. */
   account?: ReactNode;
   className?: string;
@@ -19,16 +19,16 @@ export interface RailProps {
 
 const PLACES: { place: RailPlace; label: string; icon: LucideIcon }[] = [
   { place: "docs", label: "Docs", icon: FileText },
-  { place: "vault", label: "Vault", icon: Archive },
+  { place: "stacks", label: "Stacks", icon: Archive },
 ];
 
 /**
- * The 64px workspace rail (DESIGN.md, Rail): logo at the top, Docs and Vault
+ * The 64px workspace rail (DESIGN.md, Rail): logo at the top, Docs and Stacks
  * centred vertically, the account at the bottom. Which place is active comes in
  * as a prop so the rail stays free of routing hooks.
  */
-export function Rail({ active, docsHref, vaultHref, account, className }: RailProps) {
-  const hrefs: Record<RailPlace, string> = { docs: docsHref, vault: vaultHref };
+export function Rail({ active, docsHref, stacksHref, account, className }: RailProps) {
+  const hrefs: Record<RailPlace, string> = { docs: docsHref, stacks: stacksHref };
 
   return (
     <nav
