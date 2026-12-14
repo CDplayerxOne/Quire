@@ -8,7 +8,7 @@ import { TopBar } from "./TopBar";
 function renderShell() {
   render(
     <AppShell
-      rail={<Rail active="docs" docsHref="/w/1/docs" vaultHref="/w/1/vault" />}
+      rail={<Rail active="docs" docsHref="/w/1/docs" stacksHref="/w/1/stacks" />}
       topBar={
         <TopBar
           workspace={{ id: "1", name: "Preview workspace" }}
