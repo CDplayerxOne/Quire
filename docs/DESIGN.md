@@ -21,7 +21,7 @@ Implement themes as CSS custom properties on `:root` / `[data-theme]` and map th
 | Token | Value | Use |
 |---|---|---|
 | `--q-ground` | `#000000` | Page and rail background |
-| `--q-surface-1` | `#0A0A0A` | Side panels (Compose, Stacks details), large inputs |
+| `--q-surface-1` | `#0A0A0A` | Side panels (Compose, source details in Stacks), large inputs |
 | `--q-surface-2` | `#0D0D0D` | Widgets, thread cards |
 | `--q-surface-3` | `#141414` | Popovers, callouts, table headers |
 | `--q-surface-4` | `#1F1F1F` | Chat bubbles, small chips |
@@ -62,7 +62,7 @@ The light theme has only been designed for the phone reading screen. Light statu
 
 ### Status colours (dark)
 
-Status colours appear **only** in Lens, in diffs and in Stacks statuses. Never use them for decoration.
+Status colours appear **only** in Lens, in diffs and in source statuses in Stacks. Never use them for decoration.
 
 | Meaning | Text | Surface | Line |
 |---|---|---|---|

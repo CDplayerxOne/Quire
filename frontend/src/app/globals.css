@@ -27,7 +27,7 @@
   --q-accent-tint: #232a66;
   --q-accent-surface: #11152e;
 
-  /* Status colours: only for Lens, diffs and Stacks statuses. */
+  /* Status colours: only for Lens, diffs and source statuses in Stacks. */
   --q-stale: #f2b35b;
   --q-stale-surface: #1c1508;
   --q-stale-line: #5a4520;

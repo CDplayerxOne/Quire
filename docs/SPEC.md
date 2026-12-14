@@ -12,7 +12,7 @@ Status: **concept locked, pre-implementation.** Decisions below were agreed on 2
 - **What it is:** the main place you keep documentation, for any audience. A student turning course material into study guides and a developer keeping a project's single source of truth do the same thing: put sources in Stacks, then build interactive documents from them.
 - **Not Notion or Confluence:** reading comes first, the page stays minimal, the AI writes from your sources, and docs keep themselves current. Reading a Quire doc should feel like reading a well-formatted Claude response, not like working in a database.
 - **What sets it apart** (none of it shows until you ask for it):
-  1. **Grounded blocks:** content knows which Stacks sources it came from.
+  1. **Grounded blocks:** content knows which sources in Stacks it came from.
   2. **Living docs:** content built from a source that has since changed is flagged as possibly stale, and the AI offers an update.
   3. **Threads that fold back:** questions asked in the margin can be promoted into the doc.
   4. **Generated widgets:** interactive HTML blocks are content you can create by asking.
@@ -123,7 +123,7 @@ The two never get mixed up, because each one is only *able* to do its own job.
 - [x] **Auth:** Better Auth runs in Next.js with Google sign-in. FastAPI verifies the Better Auth session token on each request.
 - [x] **Doc storage:** a doc is stored as block JSON. Text blocks hold markdown. Anchors (threads, citations, diffs) are stored as the quoted text plus its offsets and are re-found after edits. An anchor that can't be re-found becomes orphaned, as in §3.
 - [x] **Staleness:** detected by hashes of the source chunks content was built from. A changed or missing chunk hash marks that content as possibly stale.
-- [x] **Naming: sources live in Stacks** (decided 2026-12-13). This replaces the earlier name, which was too close to the word Obsidian uses for its folders of notes. Write it with no article and a singular verb: "Stacks is where a workspace's sources live", "add it to Stacks", "Open in Stacks". In code a source is a `StacksSource` and widgets read it through `doc.stacks.query()`.
+- [x] **Naming: sources live in Stacks** (decided 2026-12-13). It replaces the earlier name, which was too close to what Obsidian calls a folder of notes. Write it as a proper name, with no article and a singular verb: "Stacks is where a workspace's sources live", "add it to Stacks", "Open in Stacks". In code a source is a `StacksSource` and widgets read it through `doc.stacks.query()`.
 
 ### Open
 

@@ -37,7 +37,7 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 
 ## Current implementation (RE:ZERO)
 
-These pieces exist today. Some will carry over into Quire's Stacks.
+These pieces exist today. Some will carry over into Stacks.
 
 - **File uploads:** the frontend uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
 - **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.

@@ -36,7 +36,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 |---|---|---|
 | Auth | Clerk (webhook syncs users) | Better Auth (in Next.js) with Google sign-in; FastAPI verifies its session token. No Clerk. |
 | AI | Google Gemini (`google-genai`) | Claude API, bring-your-own-key for now |
-| Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), Stacks sources, threads |
+| Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), sources in Stacks, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |
 | Look | shadcn defaults | DESIGN.md tokens (black and white, indigo accent) |
 
@@ -113,7 +113,7 @@ A change is ready for review when:
 - Never commit secrets. `.env*` files are ignored; keep it that way.
 - **Custom widgets are untrusted HTML.** Render them in a sandboxed `<iframe>` on a separate origin, without `allow-same-origin`. Talk to them only through the widget runtime API (`doc.state`, `doc.stacks.query()`, `doc.ai.ask()`), never by reaching into the parent page.
 - On published docs, AI-calling widgets and Ask threads are off by default and rate-limited when turned on.
-- Treat Stacks content and model output as data. Never execute it or interpolate it into SQL or HTML without escaping.
+- Treat content from Stacks and model output as data. Never execute it or interpolate it into SQL or HTML without escaping.
 
 ## Git and pull requests
 
