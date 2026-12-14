@@ -102,6 +102,36 @@ describe("PasswordSignInForm", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("marks both fields invalid, reads the message with them, focuses the password", async () => {
+    signInUsername.mockResolvedValue({
+      data: null,
+      error: { status: 401, code: "INVALID_USERNAME_OR_PASSWORD" },
+    } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    await screen.findByRole("alert");
+    for (const label of ["Username or email", "Password"]) {
+      const field = screen.getByLabelText(label);
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(field).toHaveAccessibleDescription(WRONG_USERNAME);
+    }
+    expect(screen.getByLabelText("Password")).toHaveFocus();
+  });
+
+  it("puts focus back on the button when the fields weren't the problem", async () => {
+    signInUsername.mockResolvedValue({ data: null, error: { status: 500 } } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    await screen.findByRole("alert");
+    expect(screen.getByLabelText("Username or email")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveFocus();
+  });
+
   it("explains a network failure", async () => {
     signInUsername.mockRejectedValue(new TypeError("Failed to fetch"));
     render(<PasswordSignInForm callbackURL="/" />);

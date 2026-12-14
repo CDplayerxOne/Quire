@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
@@ -16,23 +16,41 @@ function isEmail(identifier: string) {
   return identifier.includes("@");
 }
 
-function messageFor(error: AuthError, byEmail: boolean): string {
-  if (error.status === 429) return TOO_MANY_TRIES;
+interface Failure {
+  message: string;
+  /** Whether the message is about what was typed, rather than the connection or a limit. */
+  aboutFields: boolean;
+}
+
+function failureFor(error: AuthError, byEmail: boolean): Failure {
+  if (error.status === 429) return { message: TOO_MANY_TRIES, aboutFields: false };
   // 401 is a wrong password or unknown user; 400 and 422 are a malformed email
   // or username, which can't match an account either. Say the same for all, so
   // the message doesn't reveal which accounts exist.
   if ([400, 401, 422].includes(error.status)) {
     const what = byEmail ? "email" : "username";
-    return `That ${what} or password isn't right. Check them and try again.`;
+    return {
+      message: `That ${what} or password isn't right. Check them and try again.`,
+      aboutFields: true,
+    };
   }
-  return FAILED;
+  return { message: FAILED, aboutFields: false };
 }
 
 /** Signs in with a username or email and a password, then goes to `callbackURL`. */
 export function PasswordSignInForm({ callbackURL }: { callbackURL: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const errorId = useId();
+  const passwordField = useRef<HTMLInputElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+
+  // The button was disabled while waiting, which drops focus. Once it's enabled
+  // again, send focus where the person fixes things: the password, or the button.
+  useEffect(() => {
+    if (failure) (failure.aboutFields ? passwordField : submitButton).current?.focus();
+  }, [failure]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,7 +59,7 @@ export function PasswordSignInForm({ callbackURL }: { callbackURL: string }) {
     const password = String(form.get("password") ?? "");
     const byEmail = isEmail(identifier);
     setPending(true);
-    setMessage(null);
+    setFailure(null);
     try {
       const { error } = byEmail
         ? await authClient.signIn.email({ email: identifier, password })
@@ -51,17 +69,19 @@ export function PasswordSignInForm({ callbackURL }: { callbackURL: string }) {
         router.replace(callbackURL);
         return;
       }
-      setMessage(messageFor(error, byEmail));
+      setFailure(failureFor(error, byEmail));
     } catch {
-      setMessage(FAILED);
+      setFailure({ message: FAILED, aboutFields: false });
     }
     setPending(false);
   }
 
+  const fieldErrorId = failure?.aboutFields ? errorId : undefined;
   return (
     <form className="flex flex-col gap-4" onSubmit={signIn}>
       <TextField
         label="Username or email"
+        errorId={fieldErrorId}
         name="identifier"
         autoComplete="username"
         autoCapitalize="none"
@@ -73,14 +93,16 @@ export function PasswordSignInForm({ callbackURL }: { callbackURL: string }) {
         name="password"
         type="password"
         autoComplete="current-password"
+        errorId={fieldErrorId}
+        ref={passwordField}
         required
       />
-      <Button type="submit" size="lg" className="w-full" disabled={pending}>
+      <Button ref={submitButton} type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
-      {message && (
-        <p role="alert" className="text-sm text-body">
-          {message}
+      {failure && (
+        <p id={errorId} role="alert" className="text-sm text-body">
+          {failure.message}
         </p>
       )}
     </form>

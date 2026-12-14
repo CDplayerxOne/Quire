@@ -103,6 +103,38 @@ describe("PasswordSignUpForm", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{ status: 400, code: "USERNAME_IS_ALREADY_TAKEN" }, "Username"],
+    [{ status: 400, code: "INVALID_USERNAME" }, "Username"],
+    [{ status: 400, code: "INVALID_EMAIL" }, "Email"],
+    [{ status: 422, code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" }, "Email"],
+    [{ status: 400, code: "PASSWORD_TOO_SHORT" }, "Password"],
+  ])("marks the field a refusal is about and moves focus to it (%o)", async (error, label) => {
+    signUpEmail.mockResolvedValue({ data: null, error } as never);
+    render(<PasswordSignUpForm callbackURL="/" />);
+
+    await fillAndSubmit();
+
+    const message = (await screen.findByRole("alert")).textContent ?? "";
+    const field = screen.getByLabelText(label);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(message));
+    expect(field).toHaveFocus();
+    for (const other of ["Username", "Email", "Password"].filter((name) => name !== label)) {
+      expect(screen.getByLabelText(other)).not.toHaveAttribute("aria-invalid");
+    }
+  });
+
+  it("puts focus back on the button when no field was the problem", async () => {
+    signUpEmail.mockResolvedValue({ data: null, error: { status: 429 } } as never);
+    render(<PasswordSignUpForm callbackURL="/" />);
+
+    await fillAndSubmit();
+
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Create account" })).toHaveFocus();
+  });
+
   it("explains a network failure", async () => {
     signUpEmail.mockRejectedValue(new TypeError("Failed to fetch"));
     render(<PasswordSignUpForm callbackURL="/" />);
