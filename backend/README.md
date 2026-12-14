@@ -76,11 +76,12 @@ The token contract, which the frontend's jwt plugin must match:
 | Issuer (`iss`) | `BETTER_AUTH_URL` without a trailing slash | `AUTH_ISSUER` (`BETTER_AUTH_URL`, default `http://localhost:3000`) |
 | Audience (`aud`) | `quire-api` | `AUTH_AUDIENCE` |
 | Lifetime | 15 minutes; `exp` and `iat` are required | set in the frontend |
-| Claims | `sub` (Better Auth user id), `email`, `name` | set in the frontend |
+| Claims | `sub` (Better Auth user id), `email`, `emailVerified` (boolean), `name` | set in the frontend |
 
 - A missing, malformed, expired or wrongly signed token gets `401` with `WWW-Authenticate: Bearer`. If the JWKS can't be fetched and no keys are cached, requests get `503`, and the next fetch waits 5 seconds.
 - Keys are cached. A token signed with an unknown `kid` (a rotated key) refetches the JWKS, at most once a minute. Keys are also refetched once they are 10 minutes old, so a key Better Auth stops publishing stops working; if that refetch fails, the cached keys keep working.
-- The first request from a new Better Auth user creates a row in `user`, linked by `user.auth_user_id`. A row from before Better Auth with the same email and no `auth_user_id` is linked instead.
+- The first request from a new Better Auth user creates a row in `user`, linked by `user.auth_user_id`. A row from before Better Auth with the same email and no `auth_user_id` is linked instead, but only when `emailVerified` is exactly `true` (Google sign-in). Password accounts have unverified emails, and anyone can sign up with any address, so a missing or `false` claim never links a row.
+- If an unverified token's email matches such a row, the request gets `409` ("An account with this email already exists. Sign in with Google to link it.") and nothing is created: `user.email` is unique, and the row's data stays with whoever proves they own the address. An unverified email that matches no row creates a new user as usual.
 - `get_current_user_id` still returns the user's integer id, so routers don't change. `GET /me` returns the signed-in user.
 
 ## Migrations
@@ -100,7 +101,7 @@ alembic revision --autogenerate -m "describe the change"
 alembic upgrade head
 ```
 
-Alembic also owns the schema of Better Auth's tables (`auth_user`, `auth_session`, `auth_account`, `auth_verification`, `auth_jwks`). Better Auth reads and writes them from Next.js, but never run its `migrate` command against this database. Autogenerate skips `auth_*` tables because they have no SQLModel models (see `app/db/migration_filters.py`). When Better Auth is upgraded, regenerate `tests/fixtures/better_auth_schema.json` as described in [tests/fixtures/README.md](tests/fixtures/README.md) and add a migration for any difference.
+Alembic also owns the schema of Better Auth's tables (`auth_user`, `auth_session`, `auth_account`, `auth_verification`, `auth_jwks`), including the columns the username plugin adds to `auth_user` (`username`, `displayUsername`). Better Auth reads and writes them from Next.js, but never run its `migrate` command against this database. Autogenerate skips `auth_*` tables because they have no SQLModel models (see `app/db/migration_filters.py`). When Better Auth is upgraded, regenerate `tests/fixtures/better_auth_schema.json` as described in [tests/fixtures/README.md](tests/fixtures/README.md) and add a migration for any difference.
 
 ## Tests and lint
 
