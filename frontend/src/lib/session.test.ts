@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { APIError } from "better-auth/api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getAuth } from "@/lib/auth";
 
-import { getSession, requireSession } from "./session";
+import { getApiToken, getSession, requireSession } from "./session";
 
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -76,5 +77,37 @@ describe("requireSession", () => {
     requestHeaders();
     await expect(requireSession("https://evil.example")).rejects.toThrow("NEXT_REDIRECT");
     expect(redirect).toHaveBeenCalledWith("/sign-in?callbackURL=%2F");
+  });
+});
+
+describe("getApiToken", () => {
+  function authTokens(getToken: ReturnType<typeof vi.fn>) {
+    vi.mocked(getAuth).mockReturnValue({ api: { getToken } } as never);
+  }
+
+  it("returns null without creating the auth instance when there's no session cookie", async () => {
+    requestHeaders();
+    expect(await getApiToken()).toBeNull();
+    expect(getAuth).not.toHaveBeenCalled();
+  });
+
+  it("asks Better Auth for a token with the request headers", async () => {
+    const h = requestHeaders("better-auth.session_token=abc");
+    const getToken = vi.fn().mockResolvedValue({ token: "header.payload.signature" });
+    authTokens(getToken);
+    expect(await getApiToken()).toBe("header.payload.signature");
+    expect(getToken).toHaveBeenCalledWith({ headers: h });
+  });
+
+  it("returns null when the session has ended", async () => {
+    requestHeaders("better-auth.session_token=expired");
+    authTokens(vi.fn().mockRejectedValue(new APIError("UNAUTHORIZED")));
+    expect(await getApiToken()).toBeNull();
+  });
+
+  it("lets other failures through", async () => {
+    requestHeaders("better-auth.session_token=abc");
+    authTokens(vi.fn().mockRejectedValue(new Error("database is down")));
+    await expect(getApiToken()).rejects.toThrow("database is down");
   });
 });

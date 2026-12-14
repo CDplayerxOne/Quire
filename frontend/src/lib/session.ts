@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isAPIError } from "better-auth/api";
 import { getSessionCookie } from "better-auth/cookies";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -26,4 +27,21 @@ export async function requireSession(next: string): Promise<Session> {
     redirect(`/sign-in?callbackURL=${encodeURIComponent(safeCallbackURL(next))}`);
   }
   return session;
+}
+
+/**
+ * A short-lived token (15 minutes) for calling the FastAPI backend as the
+ * signed-in user, sent as `Authorization: Bearer <token>`. Null when signed out.
+ * Get a fresh one per request rather than keeping it.
+ */
+export async function getApiToken(): Promise<string | null> {
+  const requestHeaders = await headers();
+  if (!getSessionCookie(requestHeaders)) return null;
+  try {
+    const { token } = await getAuth().api.getToken({ headers: requestHeaders });
+    return token;
+  } catch (error) {
+    if (isAPIError(error) && error.status === "UNAUTHORIZED") return null;
+    throw error;
+  }
 }
