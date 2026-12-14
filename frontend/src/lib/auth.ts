@@ -2,6 +2,7 @@ import "server-only";
 
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
+import { jwt } from "better-auth/plugins/jwt";
 import { Pool } from "pg";
 
 import { toPgConnectionString } from "./db-url";
@@ -26,10 +27,14 @@ function required(env: AuthEnv, name: keyof AuthEnv): string {
   return value;
 }
 
+/** The `aud` claim of API tokens. The backend accepts only this audience. */
+export const API_TOKEN_AUDIENCE = "quire-api";
+
 /** Builds a Better Auth instance. Tests pass the memory adapter; the app uses getAuth(). */
 export function createAuth({ database, env }: CreateAuthOptions) {
+  const baseURL = required(env, "BETTER_AUTH_URL");
   return betterAuth({
-    baseURL: required(env, "BETTER_AUTH_URL"),
+    baseURL,
     secret: required(env, "BETTER_AUTH_SECRET"),
     database,
     // Google is the only way in (SPEC §9).
@@ -49,8 +54,27 @@ export function createAuth({ database, env }: CreateAuthOptions) {
     session: { modelName: "auth_session" },
     account: { modelName: "auth_account" },
     verification: { modelName: "auth_verification" },
-    // nextCookies must stay last so it sees cookies set by the plugins before it.
-    plugins: [nextCookies()],
+    plugins: [
+      // Short-lived tokens for the FastAPI backend, which verifies them against
+      // the public keys at /api/auth/jwks. Keep this contract in step with the
+      // backend's token verification.
+      jwt({
+        jwks: { keyPairConfig: { alg: "EdDSA", crv: "Ed25519" } },
+        jwt: {
+          issuer: baseURL,
+          audience: API_TOKEN_AUDIENCE,
+          expirationTime: "15m",
+          // sub is the user id (Better Auth's default subject).
+          definePayload: ({ user }) => ({ email: user.email, name: user.name }),
+        },
+        schema: { jwks: { modelName: "auth_jwks" } },
+        // Tokens come from /api/auth/token or getApiToken(), not from every
+        // session read, so a page render doesn't sign a JWT it won't use.
+        disableSettingJwtHeader: true,
+      }),
+      // nextCookies must stay last so it sees cookies set by the plugins before it.
+      nextCookies(),
+    ],
   });
 }
 

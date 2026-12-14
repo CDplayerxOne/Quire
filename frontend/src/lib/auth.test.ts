@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { memoryAdapter, type MemoryDB } from "better-auth/adapters/memory";
+import { makeSignature } from "better-auth/crypto";
+import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +19,13 @@ const env: AuthEnv = {
 };
 
 function emptyDb(): MemoryDB {
-  return { auth_user: [], auth_session: [], auth_account: [], auth_verification: [] };
+  return {
+    auth_user: [],
+    auth_session: [],
+    auth_account: [],
+    auth_verification: [],
+    auth_jwks: [],
+  };
 }
 
 function post(path: string, body: unknown): Request {
@@ -26,6 +34,28 @@ function post(path: string, body: unknown): Request {
     headers: { "content-type": "application/json", origin: BASE_URL },
     body: JSON.stringify(body),
   });
+}
+
+type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * Creates a user and a session straight in the memory adapter, then the signed
+ * session cookie a browser would send, so no Google round trip is needed.
+ */
+async function signIn(auth: Auth, db: MemoryDB) {
+  const ctx = await auth.$context;
+  const user = await ctx.internalAdapter.createUser({
+    email: "ada@example.com",
+    name: "Ada Lovelace",
+    emailVerified: true,
+  }, { method: "test" });
+  const session = await ctx.internalAdapter.createSession(user.id, false);
+  expect(db.auth_session).toHaveLength(1);
+  const signed = `${session.token}.${await makeSignature(session.token, ctx.secret)}`;
+  const headers = new Headers({
+    cookie: `${ctx.authCookies.sessionToken.name}=${encodeURIComponent(signed)}`,
+  });
+  return { headers, user };
 }
 
 describe("createAuth", () => {
@@ -58,7 +88,7 @@ describe("createAuth", () => {
     // The OAuth state is the first thing written; it must not go to a bare "verification".
     expect(db.auth_verification).toHaveLength(1);
     expect(Object.keys(db).sort()).toEqual(
-      ["auth_account", "auth_session", "auth_user", "auth_verification"],
+      ["auth_account", "auth_jwks", "auth_session", "auth_user", "auth_verification"],
     );
   });
 
@@ -88,6 +118,63 @@ describe("createAuth", () => {
     expect(response.status).toBeGreaterThanOrEqual(400);
     expect(response.status).toBeLessThan(500);
     expect(db.auth_user).toHaveLength(0);
+  });
+
+  it("publishes an Ed25519 signing key at /api/auth/jwks", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const response = await auth.handler(new Request(`${BASE_URL}/api/auth/jwks`));
+    expect(response.status).toBe(200);
+    const { keys } = (await response.json()) as JSONWebKeySet;
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatchObject({ kty: "OKP", crv: "Ed25519", alg: "EdDSA" });
+    expect(keys[0].kid).toEqual(expect.any(String));
+    expect(keys[0]).not.toHaveProperty("d");
+    expect(db.auth_jwks).toHaveLength(1);
+  });
+
+  it("issues API tokens the backend can verify against the JWKS", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const { headers, user } = await signIn(auth, db);
+
+    const { token } = await auth.api.getToken({ headers });
+    const jwksResponse = await auth.handler(new Request(`${BASE_URL}/api/auth/jwks`));
+    const jwks = createLocalJWKSet((await jwksResponse.json()) as JSONWebKeySet);
+    const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+      issuer: BASE_URL,
+      audience: "quire-api",
+      algorithms: ["EdDSA"],
+    });
+
+    expect(protectedHeader.kid).toEqual(expect.any(String));
+    expect(payload.sub).toBe(user.id);
+    expect(payload.email).toBe("ada@example.com");
+    expect(payload.name).toBe("Ada Lovelace");
+    expect(payload.aud).toBe("quire-api");
+    expect(payload.exp).toEqual(expect.any(Number));
+    expect(payload.iat).toEqual(expect.any(Number));
+    expect(payload.exp! - payload.iat!).toBeLessThanOrEqual(15 * 60);
+    expect(payload.exp! * 1000).toBeLessThanOrEqual(Date.now() + 15 * 60 * 1000);
+  });
+
+  it("refuses a token without a live session", async () => {
+    const auth = createAuth({ database: memoryAdapter(emptyDb()), env });
+    const headers = new Headers({ cookie: "better-auth.session_token=unknown.sig" });
+    await expect(auth.api.getToken({ headers })).rejects.toMatchObject({
+      status: "UNAUTHORIZED",
+    });
+  });
+
+  it("signs a token only when one is asked for, not on every session read", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const { headers } = await signIn(auth, db);
+    const response = await auth.handler(
+      new Request(`${BASE_URL}/api/auth/get-session`, { headers }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-auth-jwt")).toBeNull();
   });
 
   it.each(Object.keys(env) as (keyof AuthEnv)[])(
