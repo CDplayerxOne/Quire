@@ -5,11 +5,13 @@ schema so the database has one migration history. Never run Better Auth's own
 `migrate` against this database.
 
 The columns, defaults, constraints and indexes match what Better Auth 1.7.30's
-Postgres (Kysely) migration creates for the auth_* model names and the jwt
-plugin. Column names are camelCase, as Better Auth expects. Constraint and
-index names are Postgres's defaults for Better Auth's SQL. The expected
-schema is in tests/fixtures/better_auth_schema.json and checked by
-tests/test_better_auth_schema.py.
+Postgres (Kysely) migration creates for the auth_* model names and the
+username and jwt plugins. The username plugin adds auth_user.username (unique)
+and auth_user.displayUsername; both are nullable, so a Better Auth setup
+without that plugin ignores them. Column names are camelCase, as Better Auth
+expects. Constraint and index names are Postgres's defaults for Better Auth's
+SQL. The expected schema is in tests/fixtures/better_auth_schema.json and
+checked by tests/test_better_auth_schema.py.
 
 Revision ID: e81dbfbceb1b
 Revises: a222da2ab77c
@@ -41,8 +43,11 @@ def upgrade() -> None:
         sa.Column('image', sa.Text(), nullable=True),
         sa.Column('createdAt', TIMESTAMPTZ, server_default=NOW, nullable=False),
         sa.Column('updatedAt', TIMESTAMPTZ, server_default=NOW, nullable=False),
+        sa.Column('username', sa.Text(), nullable=True),
+        sa.Column('displayUsername', sa.Text(), nullable=True),
         sa.PrimaryKeyConstraint('id', name='auth_user_pkey'),
         sa.UniqueConstraint('email', name='auth_user_email_key'),
+        sa.UniqueConstraint('username', name='auth_user_username_key'),
     )
     op.create_table(
         'auth_session',
