@@ -109,7 +109,7 @@ The two never get mixed up, because each one is only *able* to do its own job.
 
 ## 9. Platform and implementation
 
-- **Auth:** Better Auth in Next.js, with Google sign-in, to get away from Clerk lock-in. FastAPI verifies the Better Auth session token.
+- **Auth:** Better Auth in Next.js, with Google sign-in or a username or email plus password, to get away from Clerk lock-in. FastAPI verifies the Better Auth session token.
 - **Backend:** keep FastAPI.
 - **AI:** Claude API instead of Gemini. **Bring your own key** for now; switch to quotas if Quire ships.
 - The RAG and file pipeline can be reused for the Vault.
@@ -123,6 +123,7 @@ The two never get mixed up, because each one is only *able* to do its own job.
 - [x] **Auth:** Better Auth runs in Next.js with Google sign-in. FastAPI verifies the Better Auth session token on each request.
 - [x] **Doc storage:** a doc is stored as block JSON. Text blocks hold markdown. Anchors (threads, citations, diffs) are stored as the quoted text plus its offsets and are re-found after edits. An anchor that can't be re-found becomes orphaned, as in §3.
 - [x] **Staleness:** detected by hashes of the source chunks content was built from. A changed or missing chunk hash marks that content as possibly stale.
+- [x] **Password sign-in (2026-12-14):** username or email plus password, alongside Google. Sign-up is open. No email verification or password reset until an email service is chosen.
 
 ### Open
 

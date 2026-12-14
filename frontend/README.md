@@ -21,7 +21,7 @@ The backend must be running separately. See [backend/README.md](../backend/READM
 
 ### Sign-in (Better Auth)
 
-Quire signs people in with Google through [Better Auth](https://www.better-auth.com/), which runs inside Next.js at `/api/auth/*`. Add these to `.env.local` as well:
+Quire signs people in through [Better Auth](https://www.better-auth.com/), which runs inside Next.js at `/api/auth/*`, with Google or with a username or email and a password. Add these to `.env.local` as well:
 
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
@@ -40,13 +40,22 @@ GOOGLE_CLIENT_SECRET=<OAuth client secret>
 
 In the Google OAuth client, add `http://localhost:3000` as an authorised JavaScript origin and `http://localhost:3000/api/auth/callback/google` as an authorised redirect URI (use your own `BETTER_AUTH_URL` in other environments).
 
+#### Password sign-in
+
+Anyone can create an account at `/sign-in?mode=sign-up` with a username, an email and a password, and then sign in with the username or the email.
+
+- Usernames are 3 to 30 letters, numbers, `_` or `.`, and unique regardless of case. They're stored lowercase in `username`; `displayUsername` keeps the case as typed.
+- Passwords are 8 to 128 characters.
+- There's no email service yet, so emails aren't verified (`emailVerified` stays false) and there's no password reset.
+- Because a password account's email isn't verified, Better Auth won't join a Google sign-in to it, even with the same address: Google sign-in is refused with `account_not_linked` and the sign-in page explains it. A Google sign-in joins an existing user only when both Google and that user have the email verified. Signing up with a password for an email that already has an account is refused too.
+
 None of these are needed to build the app or run the tests: the auth instance is created the first time a request uses it, and a missing variable is named in the error then. Pages that only look for a session don't need them either while nobody is signed in.
 
-Better Auth keeps its data in `auth_user`, `auth_session`, `auth_account`, `auth_verification` and `auth_jwks` (prefixed because the backend already has a `user` table). The backend's Alembic migrations create those tables: run `alembic upgrade head` in `backend/` (see [backend/README.md](../backend/README.md)). Don't run Better Auth's own `migrate` or `generate` commands; Alembic owns the schema. Clerk is still used by the legacy pages until it's removed.
+Better Auth keeps its data in `auth_user`, `auth_session`, `auth_account`, `auth_verification` and `auth_jwks` (prefixed because the backend already has a `user` table). The username plugin adds two nullable text columns to `auth_user`: `username` (with a unique index) and `displayUsername`. The backend's Alembic migrations create those tables and columns, and Better Auth refuses requests while a column is missing: run `alembic upgrade head` in `backend/` (see [backend/README.md](../backend/README.md)). Don't run Better Auth's own `migrate` or `generate` commands; Alembic owns the schema. Clerk is still used by the legacy pages until it's removed.
 
 ### Calling the API
 
-The backend doesn't read the session cookie. Instead, Better Auth's JWT plugin issues short-lived tokens that the FastAPI backend verifies:
+The backend doesn't read the session cookie. Instead, Better Auth's JWT plugin issues short-lived tokens that the FastAPI backend verifies. `emailVerified` is false for password accounts, so don't trust `email` to match an existing record unless it's true:
 
 | | |
 |---|---|
@@ -55,11 +64,11 @@ The backend doesn't read the session cookie. Instead, Better Auth's JWT plugin i
 | `iss` | `BETTER_AUTH_URL` |
 | `aud` | `quire-api` |
 | `exp` | 15 minutes after issue |
-| Claims | `sub` (the Better Auth user id), `email`, `name` |
+| Claims | `sub` (the Better Auth user id), `email`, `emailVerified`, `name` |
 
 On the server, `getApiToken()` from `src/lib/session.ts` returns a token for the signed-in user (or `null`); send it as `Authorization: Bearer <token>`. In the browser, `GET /api/auth/token` returns `{ token }`. Get a new token for each request rather than storing one. The signing keys are kept, encrypted with `BETTER_AUTH_SECRET`, in `auth_jwks`, so changing the secret means clearing that table.
 
-To see the sign-in page, run `npm run dev` and open [http://localhost:3000/sign-in](http://localhost:3000/sign-in). It renders without any of the variables above; pressing **Continue with Google** needs them.
+To see the sign-in page, run `npm run dev` and open [http://localhost:3000/sign-in](http://localhost:3000/sign-in). It renders without any of the variables above; signing in or creating an account needs them.
 
 ## Run locally
 

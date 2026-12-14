@@ -34,7 +34,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 
 | Area | Today (RE:ZERO) | Target (Quire) |
 |---|---|---|
-| Auth | Clerk (webhook syncs users) | Better Auth (in Next.js) with Google sign-in; FastAPI verifies its session token. No Clerk. |
+| Auth | Clerk (webhook syncs users) | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its session token. No Clerk. |
 | AI | Google Gemini (`google-genai`) | Claude API, bring-your-own-key for now |
 | Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), Vault sources, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |
