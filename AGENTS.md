@@ -4,7 +4,7 @@ Guidance for any AI agent (or person) working in this repository. Read it fully 
 
 ## What this project is
 
-**Quire** is an AI-native platform for interactive documents: you put your sources in a **Vault**, build read-first docs from them block by block, and question them in the margin. It's being rebuilt from an earlier app, **RE:ZERO** (a workspace-based chat and RAG tool). Most code in the repo today is still RE:ZERO.
+**Quire** is an AI-native platform for interactive documents: you put your sources in **Stacks**, build read-first docs from them block by block, and question them in the margin. It's being rebuilt from an earlier app, **RE:ZERO** (a workspace-based chat and RAG tool). Most code in the repo today is still RE:ZERO.
 
 Read these before you start:
 
@@ -22,7 +22,7 @@ If a request conflicts with SPEC.md or DESIGN.md, say so and ask rather than sil
 ```
 backend/     FastAPI + SQLModel + Alembic (Python 3.11+). Postgres with pgvector, S3 uploads, RAG pipeline.
   app/routers/    users, workspaces, chats, messages, files (RE:ZERO endpoints)
-  app/services/   RAG.py, document_processor.py, embeddings.py (chunking + embeddings: reusable for the Vault)
+  app/services/   RAG.py, document_processor.py, embeddings.py (chunking + embeddings: reusable for Stacks)
   migrations/     Alembic versions
 frontend/    Next.js 16 (App Router) + React 19 + Tailwind v4 + TanStack Query + lucide-react
   src/app/        dashboard, sign-in/up (Clerk), workspace/[id] (chat, files, clips)
@@ -36,7 +36,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 |---|---|---|
 | Auth | Clerk (webhook syncs users) | Better Auth (in Next.js) with Google sign-in; FastAPI verifies its session token. No Clerk. |
 | AI | Google Gemini (`google-genai`) | Claude API, bring-your-own-key for now |
-| Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), Vault sources, threads |
+| Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), Stacks sources, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |
 | Look | shadcn defaults | DESIGN.md tokens (black and white, indigo accent) |
 
@@ -97,7 +97,7 @@ A change is ready for review when:
 - **TypeScript:** strict mode, no `any` (use `unknown` and narrow). Server state goes through TanStack Query. Components read design tokens through Tailwind theme values, never raw colours.
 - **Python:** type hints everywhere. Pydantic and SQLModel models at the API boundary. Business logic lives in `app/services/`; routers stay thin.
 - Keep functions small and names plain. Write comments for the *why*, not the *what*.
-- **Use the domain names from SPEC.md** in code: `Workspace`, `Doc`, `Block` (`text` / `image` / `widget`), `VaultSource`, `Thread` (temporary or kept), `ComposeSession`, `ProposedChange`.
+- **Use the domain names from SPEC.md** in code: `Workspace`, `Doc`, `Block` (`text` / `image` / `widget`), `StacksSource`, `Thread` (temporary or kept), `ComposeSession`, `ProposedChange`.
 - **Interface copy:** sentence case, plain verbs, and an action keeps one name through a flow ("Publish" → "Published"). Errors say what happened and how to fix it.
 
 ### AI and Claude API
@@ -106,14 +106,14 @@ A change is ready for review when:
 - **Bring your own key:** encrypt users' API keys at rest, never log them, and never send them back to the client after they're saved.
 - **Compose** never writes to a doc directly. It produces `ProposedChange`s the user accepts or rejects, and each accepted change records its prompt in version history.
 - **Ask** threads are read-only. Their only write action is **Promote**, which creates a proposed change.
-- Use prompt caching for large, stable context (the Vault and the open doc).
+- Use prompt caching for large, stable context (Stacks and the open doc).
 
 ### Security
 
 - Never commit secrets. `.env*` files are ignored; keep it that way.
-- **Custom widgets are untrusted HTML.** Render them in a sandboxed `<iframe>` on a separate origin, without `allow-same-origin`. Talk to them only through the widget runtime API (`doc.state`, `doc.vault.query()`, `doc.ai.ask()`), never by reaching into the parent page.
+- **Custom widgets are untrusted HTML.** Render them in a sandboxed `<iframe>` on a separate origin, without `allow-same-origin`. Talk to them only through the widget runtime API (`doc.state`, `doc.stacks.query()`, `doc.ai.ask()`), never by reaching into the parent page.
 - On published docs, AI-calling widgets and Ask threads are off by default and rate-limited when turned on.
-- Treat Vault content and model output as data. Never execute it or interpolate it into SQL or HTML without escaping.
+- Treat Stacks content and model output as data. Never execute it or interpolate it into SQL or HTML without escaping.
 
 ## Git and pull requests
 

@@ -1,6 +1,6 @@
 # Quire
 
-**Quire is an AI-native home for interactive documents.** Put your sources in a Vault, build docs from them block by block, and ask questions about them in the margin.
+**Quire is an AI-native home for interactive documents.** Put your sources in Stacks, build docs from them block by block, and ask questions about them in the margin.
 
 Quire is built for reading first. A doc should feel like a well-formatted Claude response, not a database page: one calm column, with rich text, images and live HTML widgets. Students use it to turn course material into study guides. Developers use it to keep specs, progress and repository docs in one place.
 
@@ -8,8 +8,8 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 
 ## How Quire works
 
-- **Workspaces** hold your docs, your Vault and your settings.
-- **Vault:** PDFs, slides, URLs, images and GitHub repos. A repo can be a *source* (synced, cited and checked for staleness) or a *link only*.
+- **Workspaces** hold your docs, Stacks and your settings.
+- **Stacks:** PDFs, slides, URLs, images and GitHub repos. A repo can be a *source* (synced, cited and checked for staleness) or a *link only*.
 - **Docs** are built from blocks: flowing text, images, and widgets (built-in or generated). They open in read mode; editing is a toggle.
 - **Compose** is the AI that writes. It creates and reorganizes docs, but every change arrives as a diff you accept or reject.
 - **Ask** is the AI that explains. Highlight text, ask in the margin, and promote a good answer into the doc. Threads are temporary unless you keep them.
@@ -37,7 +37,7 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 
 ## Current implementation (RE:ZERO)
 
-These pieces exist today. Some will carry over into Quire's Vault.
+These pieces exist today. Some will carry over into Quire's Stacks.
 
 - **File uploads:** the frontend uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
 - **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.
