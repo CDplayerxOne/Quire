@@ -1,9 +1,10 @@
 import "server-only";
 
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { jwt } from "better-auth/plugins/jwt";
-import { username } from "better-auth/plugins/username";
+import { USERNAME_ERROR_CODES, username } from "better-auth/plugins/username";
 import { Pool } from "pg";
 
 import { toPgConnectionString } from "./db-url";
@@ -30,6 +31,33 @@ function required(env: AuthEnv, name: keyof AuthEnv): string {
 
 /** The `aud` claim of API tokens. The backend accepts only this audience. */
 export const API_TOKEN_AUDIENCE = "quire-api";
+
+/**
+ * The username plugin leaves the username optional at sign-up and takes any
+ * displayUsername. Quire requires a username and keeps displayUsername to the
+ * username's own letters (only the case may differ), so nobody can show up
+ * under someone else's name. Runs before the plugin's own checks.
+ */
+const usernameRules = createAuthMiddleware(async (ctx) => {
+  if (ctx.path !== "/sign-up/email" && ctx.path !== "/update-user") return;
+  const body: Record<string, unknown> = ctx.body ?? {};
+  const name = body.username;
+  if (ctx.path === "/sign-up/email" && typeof name !== "string") {
+    throw APIError.from("BAD_REQUEST", USERNAME_ERROR_CODES.INVALID_USERNAME);
+  }
+  if (body.displayUsername === undefined) {
+    // A new username brings its display form with it.
+    if (typeof name === "string") body.displayUsername = name;
+    return;
+  }
+  if (
+    typeof name !== "string" ||
+    typeof body.displayUsername !== "string" ||
+    body.displayUsername.toLowerCase() !== name.toLowerCase()
+  ) {
+    throw APIError.from("BAD_REQUEST", USERNAME_ERROR_CODES.INVALID_DISPLAY_USERNAME);
+  }
+});
 
 /** Builds a Better Auth instance. Tests pass the memory adapter; the app uses getAuth(). */
 export function createAuth({ database, env }: CreateAuthOptions) {
@@ -59,6 +87,7 @@ export function createAuth({ database, env }: CreateAuthOptions) {
     // A callback that fails before its own errorCallbackURL is known (an expired
     // or missing state) lands on sign-in, which explains it, not Better Auth's page.
     onAPIError: { errorURL: "/sign-in" },
+    hooks: { before: usernameRules },
     // A password account's email is unverified, so anyone could sign up with
     // someone else's address. Linking by email therefore needs both sides
     // verified: Google's email_verified claim and the existing user's own flag.

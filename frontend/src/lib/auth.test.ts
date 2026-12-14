@@ -348,6 +348,65 @@ describe("password sign-in", () => {
 
     expect(decodeJwt(token)).toMatchObject({ email: "ada@example.com", emailVerified: false });
   });
+
+  it("won't let a sign-up mark its own email verified", async () => {
+    // The backend trusts emailVerified when it links legacy rows by email.
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+
+    await auth.handler(post("/sign-up/email", signUpBody({ emailVerified: true })));
+
+    expect(db.auth_user).toEqual([expect.objectContaining({ emailVerified: false })]);
+  });
+
+  it("requires a username to create an account", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const withoutUsername: Record<string, unknown> = signUpBody();
+    delete withoutUsername.username;
+
+    const response = await auth.handler(post("/sign-up/email", withoutUsername));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "INVALID_USERNAME" });
+    expect(db.auth_user).toHaveLength(0);
+  });
+
+  it("keeps the display username to the username's own letters", async () => {
+    // Otherwise "eve" could show up as "Grace".
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+
+    const response = await auth.handler(
+      post("/sign-up/email", signUpBody({ username: "eve", displayUsername: "Grace" })),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "INVALID_DISPLAY_USERNAME" });
+    expect(db.auth_user).toHaveLength(0);
+  });
+
+  it("keeps the display username in step when the username changes", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const signUp = await auth.handler(post("/sign-up/email", signUpBody()));
+    const cookie = cookieHeader(signUp);
+    const update = (body: unknown) => {
+      const request = post("/update-user", body);
+      request.headers.set("cookie", cookie);
+      return auth.handler(request);
+    };
+
+    expect((await update({ username: "Ada_Byron" })).status).toBe(200);
+    expect(db.auth_user).toEqual([
+      expect.objectContaining({ username: "ada_byron", displayUsername: "Ada_Byron" }),
+    ]);
+
+    const renamed = await update({ displayUsername: "Grace" });
+    expect(renamed.status).toBe(400);
+    expect(await renamed.json()).toMatchObject({ code: "INVALID_DISPLAY_USERNAME" });
+    expect(db.auth_user).toEqual([expect.objectContaining({ displayUsername: "Ada_Byron" })]);
+  });
 });
 
 describe("account linking", () => {
