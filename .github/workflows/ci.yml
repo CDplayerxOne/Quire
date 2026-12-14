@@ -70,12 +70,29 @@ jobs:
           retention-days: 14
 
   backend:
-    name: Backend (ruff, pytest)
+    name: Backend (ruff, migrations, pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: quire
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Integration tests run only when DATABASE_URL is set.
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/quire
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,4 +107,9 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
+      - name: Migrations run up, down and up again
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
       - run: pytest
