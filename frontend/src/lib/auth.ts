@@ -3,6 +3,7 @@ import "server-only";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { jwt } from "better-auth/plugins/jwt";
+import { username } from "better-auth/plugins/username";
 import { Pool } from "pg";
 
 import { toPgConnectionString } from "./db-url";
@@ -39,8 +40,15 @@ export function createAuth({ database, env }: CreateAuthOptions) {
     baseURL,
     secret: required(env, "BETTER_AUTH_SECRET"),
     database,
-    // Google is the only way in (SPEC §9).
-    emailAndPassword: { enabled: false },
+    // Google, or a username or email with a password (SPEC §9). There's no
+    // email service yet, so addresses aren't verified and there's no reset.
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: false,
+      autoSignIn: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+    },
     socialProviders: {
       google: {
         clientId: required(env, "GOOGLE_CLIENT_ID"),
@@ -51,12 +59,29 @@ export function createAuth({ database, env }: CreateAuthOptions) {
     // A callback that fails before its own errorCallbackURL is known (an expired
     // or missing state) lands on sign-in, which explains it, not Better Auth's page.
     onAPIError: { errorURL: "/sign-in" },
+    // A password account's email is unverified, so anyone could sign up with
+    // someone else's address. Linking by email therefore needs both sides
+    // verified: Google's email_verified claim and the existing user's own flag.
+    // Trusting a provider by name would skip the first check, so none is.
+    account: {
+      modelName: "auth_account",
+      accountLinking: {
+        enabled: true,
+        requireLocalEmailVerified: true,
+        trustedProviders: [],
+        allowDifferentEmails: false,
+        updateUserInfoOnLink: false,
+      },
+    },
     // The backend already owns a `user` table, so Better Auth's tables get a prefix.
     user: { modelName: "auth_user" },
     session: { modelName: "auth_session" },
-    account: { modelName: "auth_account" },
     verification: { modelName: "auth_verification" },
     plugins: [
+      // Sign-up takes a username (3 to 30 letters, digits, "_" or "."), stored
+      // lowercase with the typed form kept as displayUsername. Sign-in takes the
+      // username or the email. Adds username and displayUsername to auth_user.
+      username(),
       // Short-lived tokens for the FastAPI backend, which verifies them against
       // the public keys at /api/auth/jwks. Keep this contract in step with the
       // backend's token verification.
