@@ -24,14 +24,15 @@ Create a PostgreSQL database named `rezero` with the `pgvector` extension. See t
 
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
-CLERK_SECRET_KEY=sk_test_...
-CLERK_SIGNING_SECRET=whsec_...
+BETTER_AUTH_URL=http://localhost:3000
 GENAI_API_KEY=...
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=us-east-1
 BUCKET_NAME=your-s3-bucket
 ```
+
+`BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults.
 
 Run the migrations before starting the API. On Windows:
 
@@ -62,6 +63,26 @@ uvicorn app.main:app --reload --port 8000
 
 The API is available at `http://localhost:8000`, with interactive documentation at `http://localhost:8000/docs` and a health check at `http://localhost:8000/health`.
 
+## Auth
+
+Better Auth runs in the Next.js app and signs short-lived JWTs with its jwt plugin. The frontend sends one with each request as `Authorization: Bearer <jwt>`. The backend checks it against Better Auth's public keys (JWKS); it never reads the auth tables and shares no secret with Next.js.
+
+The token contract, which the frontend's jwt plugin must match:
+
+| | Value | Setting (default) |
+|---|---|---|
+| Algorithm | EdDSA (Ed25519); keys have a `kid` | fixed |
+| Keys | JWKS at `{BETTER_AUTH_URL}/api/auth/jwks` | `AUTH_JWKS_URL` |
+| Issuer (`iss`) | the Better Auth URL | `AUTH_ISSUER` (`BETTER_AUTH_URL`, default `http://localhost:3000`) |
+| Audience (`aud`) | `quire-api` | `AUTH_AUDIENCE` |
+| Lifetime | 15 minutes; `exp` and `iat` are required | set in the frontend |
+| Claims | `sub` (Better Auth user id), `email`, `name` | set in the frontend |
+
+- A missing, malformed, expired or wrongly signed token gets `401` with `WWW-Authenticate: Bearer`. If the JWKS can't be fetched, requests get `503`.
+- Keys are cached. A token signed with an unknown `kid` (a rotated key) refetches the JWKS, at most once a minute.
+- The first request from a new Better Auth user creates a row in `user`, linked by `user.auth_user_id`. A row from before Better Auth with the same email and no `auth_user_id` is linked instead.
+- `get_current_user_id` still returns the user's integer id, so routers don't change. `GET /me` returns the signed-in user.
+
 ## Migrations
 
 To create a new migration after changing a model:
@@ -79,6 +100,8 @@ alembic revision --autogenerate -m "describe the change"
 alembic upgrade head
 ```
 
+Alembic also owns the schema of Better Auth's tables (`auth_user`, `auth_session`, `auth_account`, `auth_verification`, `auth_jwks`). Better Auth reads and writes them from Next.js, but never run its `migrate` command against this database. Autogenerate skips `auth_*` tables because they have no SQLModel models (see `app/db/migration_filters.py`). When Better Auth is upgraded, regenerate `tests/fixtures/better_auth_schema.json` as described in [tests/fixtures/README.md](tests/fixtures/README.md) and add a migration for any difference.
+
 ## Tests and lint
 
 From the `backend` directory, with the virtual environment active, install the development dependencies (they include `requirements.txt`):
@@ -95,4 +118,11 @@ ruff check .           # lint
 ruff format --check .  # check formatting; run `ruff format .` to fix it
 ```
 
-Unit tests need no `.env`, network or database. Integration tests (marked `integration`) will need `DATABASE_URL` pointing at a Postgres database with the `pgvector` extension.
+Unit tests need no `.env`, network or database. Integration tests (marked `integration`) run only when `DATABASE_URL` is set, and expect a Postgres database with the `pgvector` extension that has been migrated with `alembic upgrade head`. They are skipped otherwise. CI runs them against a `pgvector/pgvector:pg16` service.
+
+```bash
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/quire_test alembic upgrade head
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/quire_test pytest
+```
+
+The integration tests add and remove their own rows, but use a separate database from your development one.
