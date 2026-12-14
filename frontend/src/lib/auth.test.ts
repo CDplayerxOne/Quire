@@ -169,6 +169,16 @@ describe("createAuth", () => {
     expect(decodeJwt(token).iss).toBe(BASE_URL);
   });
 
+  it("stores the signing key's private half encrypted", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    await auth.handler(new Request(`${BASE_URL}/api/auth/jwks`));
+    const [row] = db.auth_jwks as { privateKey: string }[];
+    // An unencrypted key is the JWK itself, with its private "d" member.
+    expect(row.privateKey).not.toContain('"d"');
+    expect(row.privateKey).not.toContain('"kty"');
+  });
+
   it("refuses a token without a live session", async () => {
     const auth = createAuth({ database: memoryAdapter(emptyDb()), env });
     const headers = new Headers({ cookie: "better-auth.session_token=unknown.sig" });
