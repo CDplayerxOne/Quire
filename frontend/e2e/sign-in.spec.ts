@@ -64,6 +64,9 @@ test.describe("Sign in", () => {
     await page.goto("/sign-in");
     await page.getByRole("button", { name: "Continue with Google" }).click();
 
-    await expect(page.getByRole("alert")).toHaveText("Couldn't sign in with Google. Try again.");
+    // Next.js adds its own (empty) route announcer with role="alert", so match by text.
+    await expect(
+      page.getByRole("alert").filter({ hasText: "Couldn't sign in with Google. Try again." }),
+    ).toBeVisible();
   });
 });
