@@ -46,7 +46,12 @@ export function PasswordSignUpForm({ callbackURL }: { callbackURL: string }) {
     setMessage(null);
     try {
       // Better Auth requires a name; the username stands in until there's a profile.
-      const { error } = await authClient.signUp.email({ username, name: username, email, password });
+      const { error } = await authClient.signUp.email({
+        username,
+        name: username,
+        email,
+        password,
+      });
       if (!error) {
         // Sign-up also signs in. Pending stays on while the next page loads.
         router.replace(callbackURL);

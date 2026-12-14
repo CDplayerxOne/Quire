@@ -22,7 +22,8 @@ function messageFor(error: AuthError, byEmail: boolean): string {
   // or username, which can't match an account either. Say the same for all, so
   // the message doesn't reveal which accounts exist.
   if ([400, 401, 422].includes(error.status)) {
-    return `That ${byEmail ? "email" : "username"} or password isn't right. Check them and try again.`;
+    const what = byEmail ? "email" : "username";
+    return `That ${what} or password isn't right. Check them and try again.`;
   }
   return FAILED;
 }
@@ -67,7 +68,13 @@ export function PasswordSignInForm({ callbackURL }: { callbackURL: string }) {
         spellCheck={false}
         required
       />
-      <TextField label="Password" name="password" type="password" autoComplete="current-password" required />
+      <TextField
+        label="Password"
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        required
+      />
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
