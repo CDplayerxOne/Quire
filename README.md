@@ -37,7 +37,7 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 
 ## Current implementation (RE:ZERO)
 
-These pieces exist today in the backend. Some will carry over into Quire's Vault. The RE:ZERO pages that used them (dashboard, workspace chat, files and clips) have been removed from the frontend, so nothing calls these endpoints until Quire's own screens land.
+These pieces exist today in the backend. Some will carry over into Stacks. The RE:ZERO pages that used them (dashboard, workspace chat, files and clips) have been removed from the frontend, so nothing calls these endpoints until Quire's own screens land.
 
 - **File uploads:** the client uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
 - **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.
