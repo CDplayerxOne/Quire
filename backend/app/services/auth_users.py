@@ -33,7 +33,8 @@ def user_for_claims(session: Session, claims: dict[str, Any]) -> User:
     existing = session.exec(select(User).where(func.lower(User.email) == email.lower())).first()
     if existing is not None:
         # Only rows nobody has claimed yet (from before Better Auth) are linked.
-        # Google verifies the email, so it identifies the same person.
+        # This trusts the token's email: Google sign-in is the only way in, and
+        # the token doesn't yet say whether Google verified the address.
         if existing.auth_user_id is not None:
             raise EmailLinkedElsewhereError
         existing.auth_user_id = auth_user_id
