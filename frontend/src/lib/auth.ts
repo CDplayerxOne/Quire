@@ -92,7 +92,12 @@ export function createAuth({ database, env }: CreateAuthOptions) {
           audience: API_TOKEN_AUDIENCE,
           expirationTime: "15m",
           // sub is the user id (Better Auth's default subject).
-          definePayload: ({ user }) => ({ email: user.email, name: user.name }),
+          // The backend links legacy rows by email only when emailVerified is true.
+          definePayload: ({ user }) => ({
+            email: user.email,
+            emailVerified: user.emailVerified,
+            name: user.name,
+          }),
         },
         schema: { jwks: { modelName: "auth_jwks" } },
         // Tokens come from /api/auth/token or getApiToken(), not from every

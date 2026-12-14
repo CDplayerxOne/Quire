@@ -153,6 +153,7 @@ describe("createAuth", () => {
     expect(payload.sub).toBe(user.id);
     expect(payload.email).toBe("ada@example.com");
     expect(payload.name).toBe("Ada Lovelace");
+    expect(payload.emailVerified).toBe(true);
     expect(payload.aud).toBe("quire-api");
     expect(payload.exp).toEqual(expect.any(Number));
     expect(payload.iat).toEqual(expect.any(Number));
@@ -336,6 +337,16 @@ describe("password sign-in", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code });
     expect(db.auth_user).toHaveLength(0);
+  });
+
+  it("puts emailVerified false in API tokens for password accounts", async () => {
+    const auth = createAuth({ database: memoryAdapter(emptyDb()), env });
+    const signUp = await auth.handler(post("/sign-up/email", signUpBody()));
+    const headers = new Headers({ cookie: cookieHeader(signUp) });
+
+    const { token } = await auth.api.getToken({ headers });
+
+    expect(decodeJwt(token)).toMatchObject({ email: "ada@example.com", emailVerified: false });
   });
 });
 
