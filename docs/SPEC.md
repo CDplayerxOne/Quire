@@ -120,10 +120,10 @@ The two never get mixed up, because each one is only *able* to do its own job.
 ### Decided (confirmed by Corey 2026-12-12)
 
 - [x] **Backend:** keep FastAPI.
-- [x] **Auth:** Better Auth runs in Next.js with Google sign-in. FastAPI verifies the Better Auth session token on each request.
+- [x] **Auth:** Better Auth runs in Next.js with Google sign-in (and password sign-in, below). FastAPI verifies the Better Auth session token on each request.
 - [x] **Doc storage:** a doc is stored as block JSON. Text blocks hold markdown. Anchors (threads, citations, diffs) are stored as the quoted text plus its offsets and are re-found after edits. An anchor that can't be re-found becomes orphaned, as in §3.
 - [x] **Staleness:** detected by hashes of the source chunks content was built from. A changed or missing chunk hash marks that content as possibly stale.
-- [x] **Password sign-in (2026-12-14):** username or email plus password, alongside Google. Sign-up is open. No email verification or password reset until an email service is chosen.
+- [x] **Password sign-in (2026-12-14):** username or email plus password, alongside Google. Sign-up is open to anyone. A password account is never joined to a Google account with the same email, whichever came first, and the backend links legacy rows by email only for tokens whose `emailVerified` is true. **Known gap:** no email verification and no password reset until an email service is chosen. Until then a forgotten password can't be recovered, and a password account registered with someone else's address blocks that person's Google sign-in with it until the account is removed.
 
 ### Open
 

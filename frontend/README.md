@@ -44,10 +44,12 @@ In the Google OAuth client, add `http://localhost:3000` as an authorised JavaScr
 
 Anyone can create an account at `/sign-in?mode=sign-up` with a username, an email and a password, and then sign in with the username or the email.
 
-- Usernames are 3 to 30 letters, numbers, `_` or `.`, and unique regardless of case. They're stored lowercase in `username`; `displayUsername` keeps the case as typed.
+- A username is required. Usernames are 3 to 30 letters, numbers, `_` or `.`, and unique regardless of case. They're stored lowercase in `username`; `displayUsername` keeps the case as typed and may differ from the username only in case.
 - Passwords are 8 to 128 characters.
-- There's no email service yet, so emails aren't verified (`emailVerified` stays false) and there's no password reset.
 - Because a password account's email isn't verified, Better Auth won't join a Google sign-in to it, even with the same address: Google sign-in is refused with `account_not_linked` and the sign-in page explains it. A Google sign-in joins an existing user only when both Google and that user have the email verified. Signing up with a password for an email that already has an account is refused too.
+- Better Auth's rate limit is on only when `NODE_ENV` is `production`: each sign-in and sign-up path allows 3 requests per 10 seconds from one IP address. The counts are kept in memory, so they reset on restart and aren't shared between server instances. The IP address comes from `x-forwarded-for`, which must hold exactly one address; behind a proxy that appends addresses, set `advanced.ipAddress` in `src/lib/auth.ts`, or every visitor shares one count.
+
+**Known gaps.** There's no email service yet, so emails aren't verified (`emailVerified` stays false for password accounts) and there's no password reset: someone who forgets their password can't get back in, and someone who registers another person's address first blocks that person's Google sign-in with it until the account is removed. Sign-up says when an email or username is already taken, and `/api/auth/is-username-available` answers for any username, so both reveal which ones are registered.
 
 None of these are needed to build the app or run the tests: the auth instance is created the first time a request uses it, and a missing variable is named in the error then. Pages that only look for a session don't need them either while nobody is signed in.
 
