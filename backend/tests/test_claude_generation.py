@@ -91,6 +91,14 @@ def test_reply_opts_into_server_side_fallbacks() -> None:
     assert body(request)["fallbacks"] == "default"
 
 
+def test_reply_that_falls_back_mid_stream_keeps_both_parts() -> None:
+    # A mid-stream fallback keeps the declined model's partial text, marks the
+    # switch with a `fallback` block, and the fallback model continues from it.
+    recorder = ClaudeRecorder(sse_fixture("stream_fallback"))
+
+    assert "".join(reply(recorder)) == "Quire keeps your sources in Stacks."
+
+
 def test_refused_reply_raises_with_fixed_copy() -> None:
     recorder = ClaudeRecorder(sse_fixture("stream_refusal"))
 
@@ -148,6 +156,12 @@ def test_errors_log_no_key_or_prompt(caplog: pytest.LogCaptureFixture) -> None:
     assert USER_KEY[8:-4] not in caplog.text
     assert USER_KEY not in str(raised.value)
     assert "req_fixture_error_authentication" in caplog.text
+    # Our own logs carry neither the prompt nor the API's error message.
+    ours = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("app"))
+    assert ours
+    assert PROMPT not in ours
+    api_message = json.loads(fixture("error_authentication").content)["error"]["message"]
+    assert api_message not in ours
 
 
 def test_title_from_claude() -> None:

@@ -22,6 +22,7 @@ Each file holds one HTTP response:
 | `stream_reply.sse` | `POST /v1/messages` with `stream: true` | 200, server-sent events: a thinking block, three text deltas, `end_turn` |
 | `stream_refusal.sse` | the same, declined before any output | 200, `message_delta` with `stop_reason: "refusal"` and `stop_details` |
 | `stream_overloaded.sse` | the same, overloaded mid-stream | 200, one text delta, then an `error` event (`overloaded_error`) |
+| `stream_fallback.sse` | the same with `fallbacks`, declined mid-stream and finished by the fallback model | 200, a text delta, a `fallback` block (`content_block_start`/`stop`, no deltas), then the fallback model's text and `usage.iterations` |
 
 The `.sse` files hold the raw event stream, byte for byte; `tests/claude_fakes.py`
 serves them with `content-type: text/event-stream`. Their events follow the API's
