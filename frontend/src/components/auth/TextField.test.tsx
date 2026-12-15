@@ -31,7 +31,7 @@ describe("TextField", () => {
     );
   });
 
-  it("has an error style that only applies when it's invalid", () => {
+  it("carries the error style, keyed to aria-invalid", () => {
     render(<TextField label="Email" />);
 
     expect(screen.getByLabelText("Email")).toHaveClass(...ERROR_CLASSES);

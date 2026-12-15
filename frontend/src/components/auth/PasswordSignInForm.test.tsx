@@ -148,6 +148,10 @@ describe("PasswordSignInForm", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.querySelector("svg")).toBeNull();
+    // Not a field error, so it stays under the button.
+    expect(
+      screen.getByRole("button", { name: "Sign in" }).compareDocumentPosition(alert),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     for (const label of ["Username or email", "Password"]) {
       expect(screen.getByLabelText(label)).not.toHaveAttribute("aria-invalid");
     }

@@ -174,6 +174,9 @@ test.describe("Sign in", () => {
 
       // The focused field keeps the accent focus ring on top of the error style.
       await expect(password).toBeFocused();
+      await expect(password).toHaveCSS("outline-style", "solid");
+      await expect(password).toHaveCSS("outline-width", "2px");
+      await expect(password).toHaveCSS("outline-offset", "2px");
       await expect(password).toHaveCSS(
         "outline-color",
         theme === "dark" ? "rgb(110, 123, 255)" : "rgb(65, 82, 240)",
