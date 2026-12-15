@@ -24,10 +24,41 @@ from pydantic import (
 MAX_BLOCKS = 1_000
 MAX_MARKDOWN = 200_000
 MAX_TITLE = 200
+MAX_SRC = 2_048
+
+NUL_MESSAGE = "Text can't contain NUL characters (U+0000). Remove them and try again."
+
+
+def _no_nul(value: str) -> str:
+    # Postgres can't store U+0000 in text or JSONB columns.
+    if "\x00" in value:
+        raise ValueError(NUL_MESSAGE)
+    return value
+
+
+def _no_nul_in_json(value: JsonValue) -> None:
+    if isinstance(value, str):
+        _no_nul(value)
+    elif isinstance(value, list):
+        for item in value:
+            _no_nul_in_json(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _no_nul(key)
+            _no_nul_in_json(item)
+
+
+def _props_storable(props: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    _no_nul_in_json(props)
+    return props
+
+
+Text = Annotated[str, AfterValidator(_no_nul)]
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # No NaN or Infinity anywhere, props included: JSON (and so JSONB) has neither.
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class TextBlock(_Strict):
@@ -35,10 +66,12 @@ class TextBlock(_Strict):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4)
     type: Literal["text"]
-    markdown: str = Field(default="", max_length=MAX_MARKDOWN)
+    markdown: Text = Field(default="", max_length=MAX_MARKDOWN)
 
 
-HttpsUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=["https"], host_required=True)]
+HttpsUrl = Annotated[
+    AnyUrl, UrlConstraints(allowed_schemes=["https"], host_required=True, max_length=MAX_SRC)
+]
 
 
 class ImageBlock(_Strict):
@@ -47,7 +80,7 @@ class ImageBlock(_Strict):
     # https only, so a doc can't carry javascript:, data: or mixed-content URLs.
     # Its shape will change when images can be uploaded to Stacks.
     src: HttpsUrl
-    alt: str = Field(default="", max_length=1_000)
+    alt: Text = Field(default="", max_length=1_000)
 
 
 class WidgetBlock(_Strict):
@@ -55,7 +88,9 @@ class WidgetBlock(_Strict):
     type: Literal["widget"]
     # Names a prebuilt or custom widget. Never HTML: widgets run in a sandbox.
     widget: str = Field(pattern=r"^[a-z][a-z0-9-]*$", max_length=64)
-    props: dict[str, JsonValue] = Field(default_factory=dict)
+    props: Annotated[dict[str, JsonValue], AfterValidator(_props_storable)] = Field(
+        default_factory=dict
+    )
 
 
 Block = Annotated[TextBlock | ImageBlock | WidgetBlock, Field(discriminator="type")]
@@ -69,7 +104,11 @@ def _unique_ids(blocks: list[Any]) -> list[Any]:
 
 
 Blocks = Annotated[list[Block], Field(max_length=MAX_BLOCKS), AfterValidator(_unique_ids)]
-Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TITLE)]
+Title = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TITLE),
+    AfterValidator(_no_nul),
+]
 
 
 class DocCreate(_Strict):

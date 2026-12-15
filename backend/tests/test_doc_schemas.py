@@ -165,3 +165,37 @@ def test_update_takes_title_blocks_and_revision() -> None:
 def test_update_must_change_something_valid(body: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         DocUpdate.model_validate(body)
+
+
+NUL = "\x00"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"title": f"No{NUL}tes"},
+        {"blocks": [{"type": "text", "markdown": f"a{NUL}b"}]},
+        {"blocks": [{"type": "image", "src": "https://example.com/a.png", "alt": NUL}]},
+        {"blocks": [{"type": "widget", "widget": "quiz", "props": {"q": f"why{NUL}"}}]},
+        {"blocks": [{"type": "widget", "widget": "quiz", "props": {f"k{NUL}": 1}}]},
+        {"blocks": [{"type": "widget", "widget": "quiz", "props": {"a": [{"b": [NUL]}]}}]},
+    ],
+    ids=["title", "markdown", "alt", "props-value", "props-key", "props-nested"],
+)
+def test_nul_characters_are_rejected(fields: dict[str, Any]) -> None:
+    # Postgres can't store U+0000 in text or JSONB, so it must fail here, not there.
+    with pytest.raises(ValidationError, match="NUL"):
+        create(**fields)
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_widget_props_numbers_must_be_finite(number: float) -> None:
+    # JSON has no NaN or Infinity, so JSONB can't store them.
+    with pytest.raises(ValidationError):
+        create(blocks=[{"type": "widget", "widget": "chart", "props": {"values": [1, number]}}])
+
+
+def test_image_src_length_is_limited() -> None:
+    assert create(blocks=[{"type": "image", "src": "https://example.com/" + "a" * 2000}])
+    with pytest.raises(ValidationError):
+        create(blocks=[{"type": "image", "src": "https://example.com/" + "a" * 2100}])

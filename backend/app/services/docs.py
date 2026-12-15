@@ -7,6 +7,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Doc, Workspace
 from ..schemas.docs import Block, DocCreate, DocRead, DocSummary, DocUpdate
+from .workspace_access import DocNotFoundError
 
 
 class StaleRevisionError(Exception):
@@ -73,15 +74,18 @@ def update_doc(session: Session, doc: Doc, workspace: Workspace, body: DocUpdate
 
     # One conditional UPDATE, so two clients that both sent revision N can't
     # both succeed: the second finds the row at N + 1 and changes nothing.
-    expected = doc.revision if body.revision is None else body.revision
-    changed = session.execute(
-        update(Doc)
-        .where(col(Doc.id) == doc.id, col(Doc.revision) == expected)
-        .values(**values)
-        .returning(col(Doc.id))
-    ).first()
+    # Without a revision the client accepts last-write-wins, so don't compare.
+    doc_id = doc.id
+    statement = update(Doc).where(col(Doc.id) == doc_id)
+    if body.revision is not None:
+        statement = statement.where(col(Doc.revision) == body.revision)
+    changed = session.execute(statement.values(**values).returning(col(Doc.id))).first()
     if changed is None:
         session.rollback()
+        # Either the doc was deleted after it was loaded, or it moved on.
+        # (The rollback expired `doc`, so look the row up rather than touch it.)
+        if session.exec(select(Doc.id).where(Doc.id == doc_id)).first() is None:
+            raise DocNotFoundError
         raise StaleRevisionError
     session.commit()
     session.refresh(doc)

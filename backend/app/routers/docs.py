@@ -66,6 +66,8 @@ def update_doc(doc_id: uuid.UUID, body: DocUpdate, session: SessionDep, user_id:
         return docs.update_doc(session, doc, workspace, body)
     except docs.StaleRevisionError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, STALE_DETAIL) from error
+    except DocNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Doc not found") from error
 
 
 @router.delete("/docs/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -17,6 +17,9 @@ from app.auth import JwksCache, get_jwks_cache
 from app.db.migration_filters import include_object
 from app.db.models import Doc, User, Workspace
 from app.main import app
+from app.schemas.docs import DocUpdate
+from app.services import docs
+from app.services.workspace_access import DocNotFoundError
 
 from .auth_helpers import SETTINGS, FakeJwksEndpoint, SigningKey
 
@@ -250,6 +253,63 @@ def test_invalid_bodies_are_rejected(ada: Person) -> None:
     assert bad_create.status_code == 422
     assert bad_patch.status_code == 422
     assert ada.request("GET", f"/docs/{doc['id']}").json() == doc
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"title": "No\\u0000tes"}',
+        '{"title": "x", "blocks": [{"type": "text", "markdown": "a\\u0000b"}]}',
+        '{"title": "x", "blocks": [{"type": "image", "src": "https://a.example/", "alt": "\\u0000"}]}',
+        '{"title": "x", "blocks": [{"type": "widget", "widget": "w", "props": {"k": "\\u0000"}}]}',
+    ],
+    ids=["nul-title", "nul-markdown", "nul-alt", "nul-props"],
+)
+def test_values_postgres_cant_store_are_refused(ada: Person, raw: str) -> None:
+    workspace = ada.workspace()
+
+    response = ada.client.post(
+        f"/workspaces/{workspace}/docs",
+        content=raw,
+        headers={"Authorization": f"Bearer {ada.token}", "Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    assert ada.request("GET", f"/workspaces/{workspace}/docs").json() == []
+
+
+def _load(session: Session, doc_id: str) -> tuple[Doc, Workspace]:
+    row = session.exec(
+        select(Doc, Workspace)
+        .join(Workspace, col(Workspace.id) == col(Doc.workspace_id))
+        .where(Doc.public_id == uuid.UUID(doc_id))
+    ).one()
+    return row[0], row[1]
+
+
+def test_update_without_a_revision_goes_on_top_of_a_change_made_meanwhile(
+    ada: Person, db_engine: Engine
+) -> None:
+    doc = ada.create_doc(ada.workspace(), {"title": "Notes"})
+    with Session(db_engine) as session:
+        loaded, workspace = _load(session, doc["id"])
+        # Someone else saves after this request loaded the doc.
+        assert ada.request("PATCH", f"/docs/{doc['id']}", {"title": "Theirs"}).status_code == 200
+
+        updated = docs.update_doc(session, loaded, workspace, DocUpdate(title="Mine"))
+
+    assert updated.title == "Mine"
+    assert updated.revision == 3
+
+
+def test_update_of_a_doc_deleted_meanwhile_is_not_found(ada: Person, db_engine: Engine) -> None:
+    doc = ada.create_doc(ada.workspace(), {"title": "Notes"})
+    with Session(db_engine) as session:
+        loaded, workspace = _load(session, doc["id"])
+        assert ada.request("DELETE", f"/docs/{doc['id']}").status_code == 204
+
+        with pytest.raises(DocNotFoundError):
+            docs.update_doc(session, loaded, workspace, DocUpdate(title="Mine", revision=1))
 
 
 def test_deleting_a_workspace_deletes_its_docs(ada: Person, db_engine: Engine) -> None:
