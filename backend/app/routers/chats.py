@@ -13,15 +13,6 @@ from ..services.RAG import generate_chat_title
 router = APIRouter(tags=["chats"])
 
 
-# test of get_related_chunks function
-@router.get("/chats/{workspace_id}/test", response_model=dict)
-def get_related_chunks_endpoint(workspace_id: int, query: str, top_k: int = 5):
-    from ..services.RAG import get_related_chunks
-
-    chunks = get_related_chunks(query, workspace_id, top_k)
-    return {"chunks": [chunk.content for chunk in chunks]}
-
-
 @router.get("/chats/{workspace_id}", response_model=dict)
 def get_chats(
     workspace_id: str,
