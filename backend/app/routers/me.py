@@ -107,7 +107,9 @@ def save_anthropic_key(
     except api_keys.BadlyFormedKeyError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from None
     try:
-        check_api_key(make_client(key))
+        # Closing the client closes its connections; it is used for this one call.
+        with make_client(key) as client:
+            check_api_key(client)
     except ClaudeKeyRejectedError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=REJECTED_DETAIL) from None
     except ClaudeUnavailableError:
