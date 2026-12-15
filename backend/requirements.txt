@@ -7,6 +7,7 @@ python-dotenv
 pydantic-settings
 httpx
 PyJWT[crypto]==2.15.1
+cryptography>=46
 boto3
 pymupdf
 google-genai
