@@ -24,13 +24,25 @@ CHECKED_TABLES = {"user"}
 
 def test_one_migration_head() -> None:
     # Two branches that each add a migration from the same parent leave two
-    # heads, and `alembic upgrade head` refuses to run. Repoint down_revision.
+    # heads once both are merged, and `alembic upgrade head` refuses to run.
+    # CI runs this test before the migrations so the fix below is what shows.
     config = Config()
     config.set_main_option("script_location", str(BACKEND / "migrations"))
+    scripts = ScriptDirectory.from_config(config)
 
-    heads = ScriptDirectory.from_config(config).get_heads()
+    heads = sorted(scripts.get_heads())
 
-    assert len(heads) == 1, f"expected one migration head, found {heads}"
+    assert len(heads) == 1, (
+        f"Found {len(heads)} migration heads; there must be one.\n"
+        + "".join(
+            f"  {head}: {Path(scripts.get_revision(head).path).name}"
+            f" (down_revision {scripts.get_revision(head).down_revision!r})\n"
+            for head in heads
+        )
+        + "Two migrations share a parent. In the one your branch added, set"
+        " down_revision (and 'Revises:' in its docstring) to the other head,"
+        " then check that `alembic heads` prints one line."
+    )
 
 
 def _table_name(obj: Any, name: str | None, type_: str) -> str | None:

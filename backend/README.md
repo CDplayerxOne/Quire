@@ -101,6 +101,8 @@ alembic revision --autogenerate -m "describe the change"
 alembic upgrade head
 ```
 
+There must be one migration head. If main gained a migration after your branch added one from the same parent, merge main, then set `down_revision` (and `Revises:` in the docstring) in your branch's migration to main's newest revision, and check that `alembic heads` prints one line. `tests/test_migrations.py::test_one_migration_head` fails until you do, naming both files, and CI runs it before the migrations. If your migration creates a table, add it to `CHECKED_TABLES` in that file so `test_models_match_migrations` compares its model with the migrated database.
+
 Alembic also owns the schema of Better Auth's tables (`auth_user`, `auth_session`, `auth_account`, `auth_verification`, `auth_jwks`), including the columns the username plugin adds to `auth_user` (`username`, `displayUsername`). Better Auth reads and writes them from Next.js, but never run its `migrate` command against this database. Autogenerate skips `auth_*` tables because they have no SQLModel models (see `app/db/migration_filters.py`). When Better Auth is upgraded, regenerate `tests/fixtures/better_auth_schema.json` as described in [tests/fixtures/README.md](tests/fixtures/README.md) and add a migration for any difference.
 
 ## Tests and lint
