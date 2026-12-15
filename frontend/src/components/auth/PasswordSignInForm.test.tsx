@@ -120,6 +120,39 @@ describe("PasswordSignInForm", () => {
     expect(screen.getByLabelText("Password")).toHaveFocus();
   });
 
+  it("shows the wrong-details message under the password, led by the alert icon", async () => {
+    signInUsername.mockResolvedValue({
+      data: null,
+      error: { status: 401, code: "INVALID_USERNAME_OR_PASSWORD" },
+    } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector("svg.lucide-circle-alert")).toHaveAttribute("aria-hidden", "true");
+    const password = screen.getByLabelText("Password");
+    const button = screen.getByRole("button", { name: "Sign in" });
+    expect(password.compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(alert.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it.each([
+    ["too many tries", { status: 429 }],
+    ["a server error", { status: 500 }],
+  ])("doesn't mark the fields or show the field icon for %s", async (_name, error) => {
+    signInUsername.mockResolvedValue({ data: null, error } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector("svg")).toBeNull();
+    for (const label of ["Username or email", "Password"]) {
+      expect(screen.getByLabelText(label)).not.toHaveAttribute("aria-invalid");
+    }
+  });
+
   it("puts focus back on the button when the fields weren't the problem", async () => {
     signInUsername.mockResolvedValue({ data: null, error: { status: 500 } } as never);
     render(<PasswordSignInForm callbackURL="/" />);
@@ -138,8 +171,9 @@ describe("PasswordSignInForm", () => {
 
     await fillAndSubmit("ada_l");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't sign in. Check your connection and try again.",
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't sign in. Check your connection and try again.");
+    expect(alert.querySelector("svg")).toBeNull();
+    expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-invalid");
   });
 });

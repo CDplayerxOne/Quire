@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 import { TOO_MANY_TRIES, type AuthError } from "./auth-errors";
+import { FieldError } from "./FieldError";
 import { TextField } from "./TextField";
 
 const FAILED = "Couldn't sign in. Check your connection and try again.";
@@ -94,14 +95,17 @@ export function PasswordSignInForm({ callbackURL }: { callbackURL: string }) {
         type="password"
         autoComplete="current-password"
         errorId={fieldErrorId}
+        error={
+          failure?.aboutFields && <FieldError id={errorId}>{failure.message}</FieldError>
+        }
         ref={passwordField}
         required
       />
       <Button ref={submitButton} type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
-      {failure && (
-        <p id={errorId} role="alert" className="text-sm text-body">
+      {failure && !failure.aboutFields && (
+        <p role="alert" className="text-sm text-body">
           {failure.message}
         </p>
       )}
