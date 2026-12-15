@@ -67,8 +67,30 @@ def assert_key_hidden(response: httpx.Response, logs: pytest.LogCaptureFixture, 
 
 @pytest.mark.parametrize(
     "api_key",
-    ["sk-ant-short", "x" * 301, "sk-ant-api03 has spaces 0123456789", "   ", ""],
-    ids=["short", "long", "inner-space", "blank", "empty"],
+    [
+        "sk-ant-short",
+        "x" * 301,
+        "sk-ant-api03 has spaces 0123456789",
+        "   ",
+        "",
+        # Characters a header can't carry. The SDK would log the failed request,
+        # key included, at DEBUG, or fail with a 500.
+        "sk-ant-api03-nul-in-key-\x000123456789",
+        "sk-ant-api03-del-in-key-\x7f0123456789",
+        "sk-ant-api03-zero-width-space\u200b0123456789",
+        "sk-ant-api03-accent-\u00e9-0123456789",
+    ],
+    ids=[
+        "short",
+        "long",
+        "inner-space",
+        "blank",
+        "empty",
+        "nul",
+        "del",
+        "zero-width-space",
+        "non-ascii",
+    ],
 )
 def test_badly_formed_key_is_refused_before_claude(
     client: TestClient, recorder: ClaudeRecorder, logs: pytest.LogCaptureFixture, api_key: str
