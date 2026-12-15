@@ -1,6 +1,6 @@
 # Quire
 
-**Quire is an AI-native home for interactive documents.** Put your sources in a Vault, build docs from them block by block, and ask questions about them in the margin.
+**Quire is an AI-native home for interactive documents.** Put your sources in Stacks, build docs from them block by block, and ask questions about them in the margin.
 
 Quire is built for reading first. A doc should feel like a well-formatted Claude response, not a database page: one calm column, with rich text, images and live HTML widgets. Students use it to turn course material into study guides. Developers use it to keep specs, progress and repository docs in one place.
 
@@ -8,8 +8,8 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 
 ## How Quire works
 
-- **Workspaces** hold your docs, your Vault and your settings.
-- **Vault:** PDFs, slides, URLs, images and GitHub repos. A repo can be a *source* (synced, cited and checked for staleness) or a *link only*.
+- **Workspaces** hold your docs, Stacks and your settings.
+- **Stacks:** PDFs, slides, URLs, images and GitHub repos. A repo can be a *source* (synced, cited and checked for staleness) or a *link only*.
 - **Docs** are built from blocks: flowing text, images, and widgets (built-in or generated). They open in read mode; editing is a toggle.
 - **Compose** is the AI that writes. It creates and reorganizes docs, but every change arrives as a diff you accept or reject.
 - **Ask** is the AI that explains. Highlight text, ask in the margin, and promote a good answer into the doc. Threads are temporary unless you keep them.
@@ -32,17 +32,17 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 |---|---|---|
 | Frontend | Next.js 16, React 19, Tailwind v4, TanStack Query | Same, styled with the Quire design system |
 | Backend | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 (kept) |
-| Auth | Clerk | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs |
+| Auth | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs |
 | AI | Google Gemini | Claude API, bring your own key |
 
 ## Current implementation (RE:ZERO)
 
-These pieces exist today. Some will carry over into Quire's Vault.
+These pieces exist today in the backend. Some will carry over into Stacks. The RE:ZERO pages that used them (dashboard, workspace chat, files and clips) have been removed from the frontend, so nothing calls these endpoints until Quire's own screens land.
 
-- **File uploads:** the frontend uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
+- **File uploads:** the client uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
 - **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.
-- **Streaming:** responses stream over server-sent events into the TanStack Query cache. Unfinished markdown is closed on the fly while rendering.
-- **Users:** the backend creates a user row on the first request that carries a valid Better Auth token (`GET /me` returns it). The Clerk webhook is gone, so the legacy pages that still send Clerk tokens get a 401 until they are replaced.
+- **Streaming:** responses stream over server-sent events.
+- **Users:** the backend creates a user row on the first request that carries a valid Better Auth token (`GET /me` returns it).
 
 ## Running the current code
 
@@ -54,7 +54,7 @@ Install the following before starting the application:
 - Node.js 20 or newer and npm
 - PostgreSQL with the `pgvector` extension
 - An AWS S3 bucket
-- A Clerk application
+- A Google OAuth client for sign-in (see [frontend/README.md](frontend/README.md#sign-in-better-auth))
 - A Google Gemini API key
 
 ### Setup
@@ -167,11 +167,14 @@ alembic upgrade head
 Create [frontend/.env.local](frontend/.env.local):
 
 ```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
-NEXT_PUBLIC_API_URL=http://localhost:8000
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
+BETTER_AUTH_SECRET=<random string of at least 32 characters>
+BETTER_AUTH_URL=http://localhost:3000
+GOOGLE_CLIENT_ID=<OAuth client ID>.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=<OAuth client secret>
 ```
 
-Use the Clerk keys from your Clerk application. The backend no longer has a Clerk webhook.
+Sign-in uses Better Auth with Google. [frontend/README.md](frontend/README.md#sign-in-better-auth) explains each variable and how to set up the Google OAuth client.
 
 ### Run locally
 
@@ -204,4 +207,4 @@ Open [http://localhost:3000](http://localhost:3000). The backend API and interac
 
 If the backend cannot connect to PostgreSQL, verify that PostgreSQL is running, the `rezero` database exists, the `DATABASE_URL` in [backend/.env](backend/.env) is correct, and the `vector` extension is enabled.
 
-If authentication or file uploads fail, verify the `BETTER_AUTH_URL`, Gemini, and S3 values in [backend/.env](backend/.env) and the publishable Clerk key in [frontend/.env.local](frontend/.env.local).
+If authentication or file uploads fail, verify the `BETTER_AUTH_URL`, Gemini, and S3 values in [backend/.env](backend/.env) and the sign-in values in [frontend/.env.local](frontend/.env.local).

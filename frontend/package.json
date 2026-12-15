@@ -16,18 +16,17 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@clerk/nextjs": "^6.31.0",
     "@radix-ui/react-slot": "^1.1.2",
     "@tanstack/react-query": "^5.102.8",
+    "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.542.0",
     "next": "16.3.0",
+    "pg": "^8.23.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "react-markdown": "^10.1.0",
-    "tailwind-merge": "^2.6.1",
-    "tailwindcss-animate": "^1.0.0"
+    "tailwind-merge": "^2.6.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
@@ -37,11 +36,13 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
     "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
+    "jose": "^6.3.1",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4",
     "typescript": "^5",

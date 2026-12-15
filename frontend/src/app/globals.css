@@ -27,7 +27,7 @@
   --q-accent-tint: #232a66;
   --q-accent-surface: #11152e;
 
-  /* Status colours: only for Lens, diffs and Vault statuses. */
+  /* Status colours: only for Lens, diffs and source statuses in Stacks. */
   --q-stale: #f2b35b;
   --q-stale-surface: #1c1508;
   --q-stale-line: #5a4520;
@@ -94,10 +94,6 @@
   --color-deleted-line: var(--q-deleted-line);
   --color-destructive: var(--q-destructive);
   --color-destructive-line: var(--q-destructive-line);
-
-  /* RE:ZERO pages, remove with them. */
-  --color-background: var(--q-ground);
-  --color-foreground: var(--q-text);
 
   --font-sans: var(--font-instrument-sans), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;

@@ -19,10 +19,10 @@ test.describe("App shell", () => {
     await page.goto("/dev/shell");
   });
 
-  test("has a 64px rail with 44px round Docs and Vault buttons", async ({ page }) => {
+  test("has a 64px rail with 44px round Docs and Stacks buttons", async ({ page }) => {
     const rail = page.getByRole("navigation", { name: "Workspace" });
     expect((await box(page, rail)).width).toBe(64);
-    for (const name of ["Docs", "Vault"]) {
+    for (const name of ["Docs", "Stacks"]) {
       const link = rail.getByRole("link", { name });
       const b = await box(page, link);
       expect(b.width).toBe(44);
@@ -134,7 +134,7 @@ test.describe("App shell with reduced motion", () => {
   test("doesn't animate the rail links", async ({ page }) => {
     await page.goto("/dev/shell");
     const duration = await page
-      .getByRole("link", { name: "Vault" })
+      .getByRole("link", { name: "Stacks" })
       .evaluate((link) => getComputedStyle(link).transitionDuration);
     for (const part of duration.split(",")) {
       expect(parseFloat(part)).toBeLessThanOrEqual(0.00001);

@@ -1,63 +1,41 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 
-export default function Home() {
+import { SignOutButton } from "@/components/auth/SignOutButton";
+import { Logo } from "@/components/brand/Logo";
+import { buttonVariants } from "@/components/ui/button";
+import { getSession } from "@/lib/session";
+
+// A placeholder until the Docs and Stacks screens land.
+export default async function Home() {
+  const session = await getSession();
+
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-73px)] max-w-6xl flex-col justify-center px-6 py-16">
-      <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-        <div className="space-y-6">
-          <span className="inline-flex rounded-full border px-3 py-1 text-sm">
-            Next.js + FastAPI starter
+    <main className="flex min-h-dvh items-center justify-center bg-ground px-6 py-12">
+      <div className="flex w-full max-w-sm flex-col gap-8">
+        <div className="flex items-center gap-2">
+          <Logo size={32} />
+          <span
+            aria-hidden="true"
+            className="text-2xl font-semibold tracking-[-0.03em] text-fg font-stretch-85%"
+          >
+            quire
           </span>
-          <h1 className="text-4xl font-semibold tracking-tight sm:text-6xl">
-            Authentication, UI, and a ready API foundation.
-          </h1>
-          <p className="max-w-xl text-lg text-muted-foreground">
-            This starter combines Clerk auth on the frontend with a FastAPI +
-            PostgreSQL backend for your next product.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Button asChild size="lg">
-              <Link href="/dashboard">Open dashboard</Link>
-            </Button>
-            <Button variant="outline" size="lg" asChild>
-              <a
-                href="http://localhost:8000/docs"
-                target="_blank"
-                rel="noreferrer"
-              >
-                API docs
-              </a>
-            </Button>
-          </div>
         </div>
-
-        <Card className="border-primary/20">
-          <CardHeader>
-            <CardTitle>Included pieces</CardTitle>
-            <CardDescription>
-              Frontend and backend are scaffolded and wired for quick iteration.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm text-muted-foreground">
-            <div className="rounded-lg border p-3">
-              Clerk authentication middleware and sign-in UI
-            </div>
-            <div className="rounded-lg border p-3">
-              shadcn/ui components with Tailwind styling
-            </div>
-            <div className="rounded-lg border p-3">
-              FastAPI app with SQLAlchemy and Alembic-ready structure
-            </div>
-          </CardContent>
-        </Card>
+        <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-semibold tracking-[-0.02em] text-fg">
+            Quire is being rebuilt.
+          </h1>
+          {session && (
+            <p className="text-sm text-muted">Signed in as {session.user.name}.</p>
+          )}
+        </div>
+        {session ? (
+          <SignOutButton />
+        ) : (
+          <Link href="/sign-in" className={buttonVariants({ size: "lg" })}>
+            Sign in
+          </Link>
+        )}
       </div>
     </main>
   );

@@ -53,21 +53,6 @@ describe("Button", () => {
     await userEvent.keyboard("{Enter}");
     expect(onClick).not.toHaveBeenCalled();
   });
-
-  it("still renders the legacy RE:ZERO variant names", () => {
-    render(
-      <>
-        <Button variant="default">Old primary</Button>
-        <Button variant="outline">Old outline</Button>
-      </>,
-    );
-    expect(screen.getByRole("button", { name: "Old primary" }).className).toBe(
-      buttonVariants({ variant: "primary" }),
-    );
-    expect(screen.getByRole("button", { name: "Old outline" }).className).toBe(
-      buttonVariants({ variant: "secondary" }),
-    );
-  });
 });
 
 describe("buttonVariants", () => {
@@ -79,9 +64,6 @@ describe("buttonVariants", () => {
   const themeColours = new Set(
     [...globalsCss.matchAll(/--color-([a-z0-9-]+)\s*:/g)].map((m) => m[1]),
   );
-  // RE:ZERO aliases are not Quire tokens; new components mustn't use them.
-  themeColours.delete("background");
-  themeColours.delete("foreground");
   const keywords = new Set(["transparent", "current", "inherit"]);
   const notColours =
     /^(\d|xs$|sm$|base$|lg$|xl$|\dxl$|left$|right$|center$|offset|none$|solid$|dashed$|hidden$)/;

@@ -21,7 +21,7 @@ Implement themes as CSS custom properties on `:root` / `[data-theme]` and map th
 | Token | Value | Use |
 |---|---|---|
 | `--q-ground` | `#000000` | Page and rail background |
-| `--q-surface-1` | `#0A0A0A` | Side panels (Compose, Vault details), large inputs |
+| `--q-surface-1` | `#0A0A0A` | Side panels (Compose, source details in Stacks), large inputs |
 | `--q-surface-2` | `#0D0D0D` | Widgets, thread cards |
 | `--q-surface-3` | `#141414` | Popovers, callouts, table headers |
 | `--q-surface-4` | `#1F1F1F` | Chat bubbles, small chips |
@@ -62,7 +62,7 @@ The light theme has only been designed for the phone reading screen. Light statu
 
 ### Status colours (dark)
 
-Status colours appear **only** in Lens, in diffs and in Vault statuses. Never use them for decoration.
+Status colours appear **only** in Lens, in diffs and in source statuses in Stacks. Never use them for decoration.
 
 | Meaning | Text | Surface | Line |
 |---|---|---|---|
@@ -123,7 +123,7 @@ Use sentence case everywhere. No all-caps labels, and no eyebrow labels above he
 │    │                 └────────────────────────────────────┘       │
 │ CD │                                                              │ [Compose panel 400px, optional]
 └────┴──────────────────────────────────────────────────────────────┘
- rail: 64px, Docs/Vault centered vertically
+ rail: 64px, Docs/Stacks centered vertically
 ```
 
 - **There is no doc sidebar.** You switch docs with the dial.
@@ -133,7 +133,7 @@ Use sentence case everywhere. No all-caps labels, and no eyebrow labels above he
 ## Components
 
 ### Rail
-64px wide, `--q-ground`, 1px right border in `--q-line-subtle`. The logo sits at the top (30px). **Docs** and **Vault** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom. Active button: `--q-surface-4` background with a `--q-text` icon. Inactive: `--q-text-muted` icon.
+64px wide, `--q-ground`, 1px right border in `--q-line-subtle`. The logo sits at the top (30px). **Docs** and **Stacks** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom. Active button: `--q-surface-4` background with a `--q-text` icon. Inactive: `--q-text-muted` icon.
 
 ### Top bar
 Always visible. Left to right: workspace switcher (name + chevron), **New doc** (outline button), the current location in muted text, then the actions for the current context (read mode: Lens, Edit toggle, Publish, Compose).
@@ -158,7 +158,7 @@ A vertical list at the left of the reading area, one row per h2. Each row has a 
 - **Destructive:** secondary style with destructive text and border.
 
 ### Citations
-Superscript number, 11px, muted grey. On hover or focus it gets an accent background with black text, and opens a popover (`--q-surface-3`, radius 12) showing the source name and location, the excerpt, and an **Open in Vault** link.
+Superscript number, 11px, muted grey. On hover or focus it gets an accent background with black text, and opens a popover (`--q-surface-3`, radius 12) showing the source name and location, the excerpt, and an **Open in Stacks** link.
 
 ### Lens marks
 - Text traced to a source: dotted underline `#6B6B6B`, 1.5px thick, offset 5px.
@@ -175,7 +175,7 @@ Each change is a block outlined 1.5px in the inserted-line colour, with a header
 ### Widgets
 A container of `--q-surface-2` with a 1px `--q-line` border, radius 14 and padding 24px 28px. Widgets get the theme tokens injected as CSS variables (see SPEC §5) and must look native in both themes.
 
-### Vault table
+### Stacks table
 A plain `<table>` with `--q-surface-1` background, a `--q-surface-3` header row, 1px row dividers, and the selected row in `--q-accent-surface`. Status column: plain text, except "may be stale", which uses the stale colour with a dot.
 
 ## Logo
