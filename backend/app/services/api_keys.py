@@ -120,6 +120,18 @@ def get_key_box() -> KeyBox:
         ) from None
 
 
+def get_key_box_if_configured() -> KeyBox | None:
+    """FastAPI dependency for optional AI work: the server's KeyBox, or None if it isn't set up.
+
+    For work that can be skipped (a chat title) without failing the request.
+    """
+    try:
+        return key_box_from_env()
+    except EncryptionNotConfiguredError as error:
+        logger.warning("%s is missing or invalid: %s", ENCRYPTION_KEYS_ENV, error)
+        return None
+
+
 def normalize_api_key(raw: str) -> str:
     """The key as pasted, without surrounding whitespace, if it could be a key at all."""
     key = raw.strip()
