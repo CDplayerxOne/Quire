@@ -35,5 +35,7 @@ class ModelSettings:
 # hitting request timeouts.
 CHAT_REPLY = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
 
-# A short chat title, written in the background when a chat starts.
-CHAT_TITLE = ModelSettings(model=OPUS, max_tokens=2048, effort="low")
+# A short chat title, written in the background when a chat starts. Haiku is
+# enough for a few words and costs users less (decided Dec 15). Haiku has no
+# server-side fallbacks, which titles never use.
+CHAT_TITLE = ModelSettings(model=HAIKU, max_tokens=2048, effort="low")

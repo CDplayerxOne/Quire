@@ -8,7 +8,7 @@
     "id": "msg_fixture_message_title",
     "type": "message",
     "role": "assistant",
-    "model": "claude-opus-5-5",
+    "model": "claude-haiku-5-5",
     "content": [
       {"type": "thinking", "thinking": "", "signature": "EqQBCkYIBhgCKkBfixturesignatureonly"},
       {"type": "text", "text": "Stacks and margin questions"}

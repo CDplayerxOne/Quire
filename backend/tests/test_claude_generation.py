@@ -42,10 +42,11 @@ def reply(recorder: ClaudeRecorder) -> list[str]:
     return list(stream_reply(recorder.client(USER_KEY), PROMPT))
 
 
-def test_chat_settings_use_opus() -> None:
+def test_chat_replies_use_opus_and_titles_use_haiku() -> None:
     assert claude_models.CHAT_REPLY.model == claude_models.OPUS
     assert claude_models.CHAT_REPLY.effort == "medium"
-    assert claude_models.CHAT_TITLE.model == claude_models.OPUS
+    # Titles are a few words, so the cheaper model saves users money.
+    assert claude_models.CHAT_TITLE.model == claude_models.HAIKU
     assert claude_models.CHAT_TITLE.effort == "low"
     assert claude_models.CHAT_TITLE.max_tokens == 2048
 

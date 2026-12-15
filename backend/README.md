@@ -123,7 +123,7 @@ Fernet doesn't bind a ciphertext to its row, so someone who can write to the dat
 
 ## Generating with Claude
 
-Chat replies and chat titles are written by Claude with the signed-in user's saved key. Which model each uses, its `max_tokens` and its effort are set in `app/claude_models.py` (`CHAT_REPLY`, `CHAT_TITLE`; both Opus for now).
+Chat replies and chat titles are written by Claude with the signed-in user's saved key. Which model each uses, its `max_tokens` and its effort are set in `app/claude_models.py` (`CHAT_REPLY` on Opus, `CHAT_TITLE` on Haiku).
 
 - **`POST /messages`** loads the user's key before it starts streaming. No saved key is `409` ("Add your Claude API key in settings to use AI."); a key no encryption key can read is `409` ("Your saved key can't be read. Save it again."). The chat must be in the named workspace and the workspace must be the user's, or it's `404`. The reply then streams as server-sent events: unnamed events carry text (one `data:` line per line of text), and the stream ends with `event: close` (the stored messages' ids) or `event: error`, whose data is fixed copy for the user, such as "Claude is busy right now. Try again in a moment." The prompt and reply are stored only when the reply completes.
 - **Chat titles:** `POST /chats/{workspace_id}` with a `prompt` asks Claude for a title in the background. Without a saved key, or if Claude declines or fails, the chat keeps its name.
