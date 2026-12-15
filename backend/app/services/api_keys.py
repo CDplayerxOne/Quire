@@ -135,7 +135,10 @@ def get_key_box_if_configured() -> KeyBox | None:
 def normalize_api_key(raw: str) -> str:
     """The key as pasted, without surrounding whitespace, if it could be a key at all."""
     key = raw.strip()
-    if not MIN_KEY_LENGTH <= len(key) <= MAX_KEY_LENGTH or any(c.isspace() for c in key):
+    # Visible ASCII only: the key goes into a header, and a character a header
+    # can't carry makes the HTTP library fail with the header, key and all, in
+    # its error (which the SDK logs at DEBUG).
+    if not MIN_KEY_LENGTH <= len(key) <= MAX_KEY_LENGTH or not all("!" <= c <= "~" for c in key):
         raise BadlyFormedKeyError()
     return key
 

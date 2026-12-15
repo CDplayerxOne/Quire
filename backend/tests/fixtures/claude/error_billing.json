@@ -1,0 +1,15 @@
+{
+  "status": 402,
+  "headers": {
+    "content-type": "application/json",
+    "request-id": "req_fixture_error_billing"
+  },
+  "body": {
+    "type": "error",
+    "error": {
+      "type": "billing_error",
+      "message": "There's an issue with your billing or payment information."
+    },
+    "request_id": "req_fixture_error_billing"
+  }
+}

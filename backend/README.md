@@ -91,7 +91,7 @@ Quire calls Claude with each user's own API key (bring your own key). The backen
 
 | Endpoint | What it does |
 |---|---|
-| `PUT /me/api-keys/anthropic` with `{"api_key": "..."}` | Checks the key with Claude (one `GET /v1/models` call, no retries, 10 second timeout), then saves it encrypted, replacing any saved key. A key Claude rejects (401 or 403) gets `422`; if Claude can't be reached or answers with a server error, `503` and nothing is saved. A rate-limited key (429) is saved, because Claude recognised it. |
+| `PUT /me/api-keys/anthropic` with `{"api_key": "..."}` | Checks the key with Claude (one `GET /v1/models` call, no retries, 10 second timeout), then saves it encrypted, replacing any saved key. A key Claude rejects (401 or 403) gets `422`, and so does a key whose account has a billing problem (402), with its own message; if Claude can't be reached or answers with a server error, `503` and nothing is saved. A rate-limited key (429) is saved, because Claude recognised it. |
 | `GET /me/api-keys/anthropic` | `{"provider", "saved", "last_four", "updated_at"}`. Never the key. |
 | `DELETE /me/api-keys/anthropic` | `204`, whether or not a key was saved. |
 
@@ -99,7 +99,7 @@ All three need sign-in. Keys are never returned, logged or stored in plain text,
 
 ### Encryption keys
 
-Saved keys are encrypted with [Fernet](https://cryptography.io/en/latest/fernet/) under the keys in `API_KEY_ENCRYPTION_KEYS`, a comma-separated list with the newest first. Without it (or with a value that isn't a Fernet key), the key endpoints answer `503` ("Saving API keys isn't set up on this server.") and the log says which setting is wrong. Generate a key with:
+Saved keys are encrypted with [Fernet](https://cryptography.io/en/latest/fernet/) under the keys in `API_KEY_ENCRYPTION_KEYS`, a comma-separated list with the newest first. Without it (or with a value that isn't a Fernet key), saving a key answers `503` ("Saving API keys isn't set up on this server.") and the log says which setting is wrong. Generate a key with:
 
 ```bash
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"

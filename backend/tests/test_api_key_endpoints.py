@@ -29,6 +29,10 @@ BAD_FORMAT = (
 )
 REJECTED = "Claude didn't accept this key. Copy it again from the Claude Console and paste it here."
 UNREACHABLE = "Couldn't reach Claude to check the key. Try again."
+BILLING = (
+    "There's a billing problem with this key's Claude account. Fix it in the Claude Console, "
+    "then save the key again."
+)
 NOT_CONFIGURED = "Saving API keys isn't set up on this server."
 
 
@@ -67,8 +71,30 @@ def assert_key_hidden(response: httpx.Response, logs: pytest.LogCaptureFixture, 
 
 @pytest.mark.parametrize(
     "api_key",
-    ["sk-ant-short", "x" * 301, "sk-ant-api03 has spaces 0123456789", "   ", ""],
-    ids=["short", "long", "inner-space", "blank", "empty"],
+    [
+        "sk-ant-short",
+        "x" * 301,
+        "sk-ant-api03 has spaces 0123456789",
+        "   ",
+        "",
+        # Characters a header can't carry. The SDK would log the failed request,
+        # key included, at DEBUG, or fail with a 500.
+        "sk-ant-api03-nul-in-key-\x000123456789",
+        "sk-ant-api03-del-in-key-\x7f0123456789",
+        "sk-ant-api03-zero-width-space\u200b0123456789",
+        "sk-ant-api03-accent-\u00e9-0123456789",
+    ],
+    ids=[
+        "short",
+        "long",
+        "inner-space",
+        "blank",
+        "empty",
+        "nul",
+        "del",
+        "zero-width-space",
+        "non-ascii",
+    ],
 )
 def test_badly_formed_key_is_refused_before_claude(
     client: TestClient, recorder: ClaudeRecorder, logs: pytest.LogCaptureFixture, api_key: str
@@ -134,6 +160,19 @@ def test_key_claude_rejects_is_a_422(
 
     assert response.status_code == 422
     assert response.json() == {"detail": REJECTED}
+    assert_key_hidden(response, logs, KEY)
+
+
+def test_billing_problem_is_a_422_with_its_own_message(
+    client: TestClient, logs: pytest.LogCaptureFixture
+) -> None:
+    recorder = ClaudeRecorder(fixture("error_billing"))
+    app.dependency_overrides[get_claude_client_factory] = lambda: recorder.client
+
+    response = put(client, {"api_key": KEY})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": BILLING}
     assert_key_hidden(response, logs, KEY)
 
 

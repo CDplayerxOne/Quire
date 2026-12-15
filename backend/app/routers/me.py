@@ -13,6 +13,7 @@ from ..db.models import User
 from ..services import api_keys
 from ..services.api_keys import KeyBox, get_key_box
 from ..services.claude import (
+    ClaudeBillingError,
     ClaudeClientFactory,
     ClaudeKeyRejectedError,
     ClaudeUnavailableError,
@@ -50,6 +51,10 @@ REJECTED_DETAIL = (
     "Claude didn't accept this key. Copy it again from the Claude Console and paste it here."
 )
 UNREACHABLE_DETAIL = "Couldn't reach Claude to check the key. Try again."
+BILLING_DETAIL = (
+    "There's a billing problem with this key's Claude account. Fix it in the Claude Console, "
+    "then save the key again."
+)
 
 
 class Me(BaseModel):
@@ -112,6 +117,8 @@ def save_anthropic_key(
             check_api_key(client)
     except ClaudeKeyRejectedError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=REJECTED_DETAIL) from None
+    except ClaudeBillingError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=BILLING_DETAIL) from None
     except ClaudeUnavailableError:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, detail=UNREACHABLE_DETAIL
