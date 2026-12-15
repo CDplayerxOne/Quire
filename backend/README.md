@@ -34,7 +34,7 @@ BUCKET_NAME=your-s3-bucket
 
 `BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults.
 
-Run the migrations before starting the API. On Windows:
+Run the migrations before starting the API: it never creates or changes tables itself, so a new or out-of-date database needs `alembic upgrade head` first. On Windows:
 
 ```powershell
 alembic upgrade head
