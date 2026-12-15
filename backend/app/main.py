@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .db.database import create_db_and_tables
-from .routers import chats, files, me, messages, workspaces
+from .routers import chats, docs, files, me, messages, workspaces
 
 
 @asynccontextmanager
@@ -20,6 +20,7 @@ app.include_router(workspaces.router, tags=["workspaces"])
 app.include_router(files.router, tags=["files"])
 app.include_router(chats.router, tags=["chats"])
 app.include_router(messages.router, tags=["messages"])
+app.include_router(docs.router)
 
 app.add_middleware(
     CORSMiddleware,
