@@ -31,17 +31,8 @@ const buttonVariants = cva(
   "inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
-      variant: {
-        ...variants,
-        // RE:ZERO names, kept until the pages using them are replaced.
-        default: variants.primary,
-        outline: variants.secondary,
-      },
-      size: {
-        ...sizes,
-        // RE:ZERO name, kept until the pages using it are replaced.
-        sm: sizes.default,
-      },
+      variant: variants,
+      size: sizes,
     },
     defaultVariants: {
       variant: "primary",

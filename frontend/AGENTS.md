@@ -16,15 +16,15 @@ The project-wide rules are in the root [AGENTS.md](../AGENTS.md): read it first.
 
 ## Stack
 
-- **Next.js 16** (App Router) and **React 19**. Read the bundled docs mentioned above before using any Next.js API; in particular, request middleware lives in `src/proxy.ts`.
+- **Next.js 16** (App Router) and **React 19**. Read the bundled docs mentioned above before using any Next.js API; in particular, request middleware (none today) would live in `src/proxy.ts`.
 - **Tailwind CSS v4**. It's configured in CSS (`src/app/globals.css` with `@theme`); there's no `tailwind.config.js`.
 - **TanStack Query** for server state (`src/components/providers/ReactQueryProvider.tsx`).
 - **shadcn/ui**-style primitives in `src/components/ui`, with `cn()` in `src/lib/utils.ts`. Icons come from **lucide-react**.
 - Path alias: `@/*` → `src/*`. TypeScript runs in `strict` mode.
 
-## Legacy code to replace, not extend
+## Sign-in
 
-`@clerk/nextjs` (in `layout.tsx`, `proxy.ts`, and the sign-in/sign-up routes), the chat/clips/files routes under `src/app/workspace/[id]`, the Geist fonts and the default colours in `globals.css` all belong to RE:ZERO. Replace them as Quire features land. Don't add new code that depends on them.
+The RE:ZERO pages (dashboard, workspace chat, files and clips) and Clerk have been removed. Sign-in is Better Auth: the server instance is in `src/lib/auth.ts`, the browser client in `src/lib/auth-client.ts`, and `src/lib/session.ts` has `getSession()`, `requireSession()` and `getApiToken()` for server components. Don't reintroduce Clerk; a test under `src/` fails if anything imports it.
 
 ## Applying the design system
 
@@ -55,7 +55,7 @@ Node 22.22 or newer is required (Vitest 5 and jsdom 31 need it); `.nvmrc` pins N
 ## Commands
 
 ```bash
-npm run dev      # http://localhost:3000 (backend expected at NEXT_PUBLIC_API_URL)
+npm run dev      # http://localhost:3000
 npm run lint
 npm run build
 npm test
