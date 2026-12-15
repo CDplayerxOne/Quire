@@ -107,6 +107,10 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
+      # Before the migrations, whose own error on two heads doesn't say how to
+      # fix them.
+      - name: One migration head
+        run: pytest tests/test_migrations.py::test_one_migration_head
       - name: Migrations run up, down and up again
         run: |
           alembic upgrade head

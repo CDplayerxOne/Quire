@@ -5,7 +5,7 @@ Deleting a workspace deletes its docs. The (workspace_id, updated_at) index
 serves a workspace's doc list, newest first.
 
 Revision ID: 4a3b6f3c193e
-Revises: e81dbfbceb1b
+Revises: 7c1d4e9a2b5f
 Create Date: 2026-12-15 12:00:00.000000
 
 """
@@ -17,7 +17,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = '4a3b6f3c193e'
-down_revision = 'e81dbfbceb1b'
+down_revision = '7c1d4e9a2b5f'
 branch_labels = None
 depends_on = None
 
