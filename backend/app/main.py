@@ -1,19 +1,9 @@
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .db.database import create_db_and_tables
 from .routers import chats, files, me, messages, workspaces
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    create_db_and_tables()
-    yield
-
-
-app = FastAPI(title="Rezero API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Rezero API", version="0.1.0")
 
 app.include_router(me.router)
 app.include_router(workspaces.router, tags=["workspaces"])

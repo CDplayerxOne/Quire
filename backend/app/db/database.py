@@ -3,7 +3,7 @@ from typing import Annotated
 
 from dotenv import load_dotenv
 from fastapi import Depends
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, create_engine
 
 load_dotenv()
 
@@ -13,10 +13,6 @@ DATABASE_URL = os.getenv(
 )
 
 engine = create_engine(DATABASE_URL)
-
-
-def create_db_and_tables():
-    SQLModel.metadata.create_all(engine)
 
 
 def get_session():
