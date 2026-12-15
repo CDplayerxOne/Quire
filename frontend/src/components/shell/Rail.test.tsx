@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest";
 import { AccountButton } from "./AccountButton";
 import { Rail } from "./Rail";
 
-function renderRail(active: "docs" | "vault" | null = "docs") {
+function renderRail(active: "docs" | "stacks" | null = "docs") {
   render(
     <Rail
       active={active}
       docsHref="/w/1/docs"
-      vaultHref="/w/1/vault"
+      stacksHref="/w/1/stacks"
       account={<AccountButton name="Sam Lee" />}
     />,
   );
@@ -27,21 +27,21 @@ describe("Rail", () => {
     expect(within(rail).getByRole("img", { name: "Quire" })).toBeInTheDocument();
   });
 
-  it("links Docs and Vault to the given places", () => {
+  it("links Docs and Stacks to the given places", () => {
     const rail = renderRail();
     expect(within(rail).getByRole("link", { name: "Docs" })).toHaveAttribute(
       "href",
       "/w/1/docs",
     );
-    expect(within(rail).getByRole("link", { name: "Vault" })).toHaveAttribute(
+    expect(within(rail).getByRole("link", { name: "Stacks" })).toHaveAttribute(
       "href",
-      "/w/1/vault",
+      "/w/1/stacks",
     );
   });
 
   it("marks only the active place as the current page", () => {
-    const rail = renderRail("vault");
-    expect(within(rail).getByRole("link", { name: "Vault" })).toHaveAttribute(
+    const rail = renderRail("stacks");
+    expect(within(rail).getByRole("link", { name: "Stacks" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -57,13 +57,13 @@ describe("Rail", () => {
     }
   });
 
-  it("tabs through Docs, Vault, then the account", async () => {
+  it("tabs through Docs, Stacks, then the account", async () => {
     renderRail();
     const user = userEvent.setup();
     await user.tab();
     expect(screen.getByRole("link", { name: "Docs" })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("link", { name: "Vault" })).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Stacks" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Account" })).toHaveFocus();
   });

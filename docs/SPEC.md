@@ -1,6 +1,6 @@
 # Quire — Product Spec (draft)
 
-> An AI-native home for interactive documents. Put your sources in the Vault, build documents from them, and question them in the margin.
+> An AI-native home for interactive documents. Put your sources in Stacks, build documents from them, and question them in the margin.
 > Working codename: **Quire** (a gathered set of pages, in bookbinding). Replaces RE:ZERO.
 
 Status: **concept locked, pre-implementation.** Decisions below were agreed on 2026-12-11.
@@ -9,10 +9,10 @@ Status: **concept locked, pre-implementation.** Decisions below were agreed on 2
 
 ## 1. Positioning
 
-- **What it is:** the main place you keep documentation, for any audience. A student turning course material into study guides and a developer keeping a project's single source of truth do the same thing: put sources in the Vault, then build interactive documents from them.
+- **What it is:** the main place you keep documentation, for any audience. A student turning course material into study guides and a developer keeping a project's single source of truth do the same thing: put sources in Stacks, then build interactive documents from them.
 - **Not Notion or Confluence:** reading comes first, the page stays minimal, the AI writes from your sources, and docs keep themselves current. Reading a Quire doc should feel like reading a well-formatted Claude response, not like working in a database.
 - **What sets it apart** (none of it shows until you ask for it):
-  1. **Grounded blocks:** content knows which Vault sources it came from.
+  1. **Grounded blocks:** content knows which sources in Stacks it came from.
   2. **Living docs:** content built from a source that has since changed is flagged as possibly stale, and the AI offers an update.
   3. **Threads that fold back:** questions asked in the margin can be promoted into the doc.
   4. **Generated widgets:** interactive HTML blocks are content you can create by asking.
@@ -20,10 +20,10 @@ Status: **concept locked, pre-implementation.** Decisions below were agreed on 2
 ## 2. Core concepts
 
 ### Workspace
-The top-level container. It holds Docs, the Vault, members, the theme and settings.
+The top-level container. It holds Docs, Stacks, members, the theme and settings.
 
 Navigation (see §11 for the visual design):
-- **Left icon rail:** the logo at the top, **Docs** and **Vault** centered vertically, the account at the bottom. (Studio is no longer a tab; see Threads.)
+- **Left icon rail:** the logo at the top, **Docs** and **Stacks** centered vertically, the account at the bottom. (Studio is no longer a tab; see Threads.)
 - **No doc sidebar.** A top bar always shows the workspace name and a **New doc** button.
 - **Doc dial:** hovering the Docs icon opens a circular dial around the icon. Turn it with the scroll wheel, click a title to open that doc, and type to filter the list. On phones you tap to open it and swipe to turn it.
 - **Section markers:** a small list of markers to the left of the reading column shows where you are in the doc and lets you jump to any section.
@@ -43,8 +43,8 @@ Navigation (see §11 for the visual design):
 
 Threads, citations, diffs and orphaning all anchor to **text ranges inside a block**, not to whole blocks.
 
-### Vault
-The workspace's sources. Supported in priority order:
+### Stacks
+Stacks is where a workspace's sources live. Supported in priority order:
 1. PDFs, documents, slides
 2. URLs
 3. GitHub repos, in two modes:
@@ -60,7 +60,7 @@ The two never get mixed up, because each one is only *able* to do its own job.
 ### Compose (right sidebar): the AI that writes
 - **Scope:** the whole workspace, and it knows which doc is open. It can create, split, merge and reorganize docs, and generate blocks and custom widgets.
 - **Never edits silently.** Every change arrives as a **proposed diff** (by block and text range) that you accept or reject.
-- **Sessions are short-lived.** Each one starts fresh, with the open doc and the Vault as context. *The doc is the memory.*
+- **Sessions are short-lived.** Each one starts fresh, with the open doc and Stacks as context. *The doc is the memory.*
 - Each accepted diff records **the prompt that caused it** in version history, so the "why" is kept without a chat archive.
 - You can **pin** a session to keep it.
 
@@ -84,14 +84,14 @@ The two never get mixed up, because each one is only *able* to do its own job.
 - Run in a **sandboxed iframe on a separate origin**, with the theme injected as CSS variables.
 - A small runtime API, roughly:
   - `doc.state`: persisted state. Each widget declares `personal` (per reader, e.g. quiz scores) or `shared` (e.g. a project tracker).
-  - `doc.vault.query()`: read Vault and workspace data.
+  - `doc.stacks.query()`: read Stacks and workspace data.
   - `doc.ai.ask()`: call the model.
 - **Prebuilt for v1:** callout, code, math, Mermaid diagram, table, checklist, flashcards, quiz, timeline, progress/kanban tracker, chart, tabs/accordion, embedded doc, source excerpt.
 - **Custom:** generated by Compose, and editable through Compose or as raw HTML in edit mode.
 
 ## 6. Creating a doc
 
-1. **Default:** you answer "What should this doc be?" and pick Vault sources. Compose then **streams the doc in block by block** while you read it.
+1. **Default:** you answer "What should this doc be?" and pick sources from Stacks. Compose then **streams the doc in block by block** while you read it.
 2. **Blank doc** is one click away.
 3. Templates come later.
 
@@ -112,7 +112,7 @@ The two never get mixed up, because each one is only *able* to do its own job.
 - **Auth:** Better Auth in Next.js, with Google sign-in or a username or email plus password, to get away from Clerk lock-in. FastAPI verifies the Better Auth session token.
 - **Backend:** keep FastAPI.
 - **AI:** Claude API instead of Gemini. **Bring your own key** for now; switch to quotas if Quire ships.
-- The RAG and file pipeline can be reused for the Vault.
+- The RAG and file pipeline can be reused for Stacks.
 - The existing *Notes* feature (follow-up chats tied to highlighted text) is an early version of Ask threads.
 
 ## 10. Decisions and open questions
@@ -123,6 +123,7 @@ The two never get mixed up, because each one is only *able* to do its own job.
 - [x] **Auth:** Better Auth runs in Next.js with Google sign-in (and password sign-in, below). FastAPI verifies the Better Auth session token on each request.
 - [x] **Doc storage:** a doc is stored as block JSON. Text blocks hold markdown. Anchors (threads, citations, diffs) are stored as the quoted text plus its offsets and are re-found after edits. An anchor that can't be re-found becomes orphaned, as in §3.
 - [x] **Staleness:** detected by hashes of the source chunks content was built from. A changed or missing chunk hash marks that content as possibly stale.
+- [x] **Naming: sources live in Stacks** (decided 2026-12-13). It replaces the earlier name, which was too close to what Obsidian calls a folder of notes. Write it as a proper name, with no article and a singular verb: "Stacks is where a workspace's sources live", "add it to Stacks", "Open in Stacks". In code a source is a `StacksSource` and widgets read it through `doc.stacks.query()`.
 - [x] **Password sign-in (2026-12-14):** username or email plus password, alongside Google. Sign-up is open to anyone. A password account is never joined to a Google account with the same email, whichever came first, and the backend links legacy rows by email only for tokens whose `emailVerified` is true. **Known gap:** no email verification and no password reset until an email service is chosen. Until then a forgotten password can't be recovered, and a password account registered with someone else's address blocks that person's Google sign-in with it until the account is removed.
 
 ### Open
