@@ -1,16 +1,11 @@
 import os
+from collections.abc import Iterator
 
-# app.config builds a Gemini client at import time and that raises without a
-# key. Set a fake one before importing the app; tests never call Gemini.
-os.environ.setdefault("GENAI_API_KEY", "test-key-not-real")
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
 
-from collections.abc import Iterator  # noqa: E402
-
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import Engine  # noqa: E402
-
-from app.main import app  # noqa: E402
+from app.main import app
 
 
 @pytest.fixture
