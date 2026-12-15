@@ -36,6 +36,14 @@ ANTHROPIC = "anthropic"
 
 NOT_CONFIGURED_DETAIL = "Saving API keys isn't set up on this server."
 UNDECRYPTABLE_DETAIL = "Your saved key can't be read. Save it again."
+BADLY_FORMED_DETAIL = (
+    "That doesn't look like a Claude API key. Copy it again from the Claude Console "
+    "and paste it here."
+)
+
+# Generous bounds: they only catch pasting the wrong thing, not check the key.
+MIN_KEY_LENGTH = 20
+MAX_KEY_LENGTH = 300
 
 
 class EncryptionNotConfiguredError(Exception):
@@ -47,6 +55,13 @@ class UndecryptableKeyError(Exception):
 
     def __init__(self) -> None:
         super().__init__(UNDECRYPTABLE_DETAIL)
+
+
+class BadlyFormedKeyError(ValueError):
+    """The text pasted can't be an API key. The message never repeats it."""
+
+    def __init__(self) -> None:
+        super().__init__(BADLY_FORMED_DETAIL)
 
 
 class KeyNotSavedError(Exception):
@@ -103,6 +118,14 @@ def get_key_box() -> KeyBox:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NOT_CONFIGURED_DETAIL
         ) from None
+
+
+def normalize_api_key(raw: str) -> str:
+    """The key as pasted, without surrounding whitespace, if it could be a key at all."""
+    key = raw.strip()
+    if not MIN_KEY_LENGTH <= len(key) <= MAX_KEY_LENGTH or any(c.isspace() for c in key):
+        raise BadlyFormedKeyError()
+    return key
 
 
 @dataclass(frozen=True)

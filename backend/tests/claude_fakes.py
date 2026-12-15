@@ -55,6 +55,10 @@ class ClaudeRecorder:
         self._replies: deque[Reply] = deque(replies)
         self.requests: list[httpx2.Request] = []
 
+    def queue(self, *replies: Reply) -> None:
+        """Add replies for later requests."""
+        self._replies.extend(replies)
+
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         if not self._replies:
