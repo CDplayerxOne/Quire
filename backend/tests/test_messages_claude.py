@@ -2,10 +2,12 @@
 
 import json
 import logging
+import re
 import uuid
 from collections.abc import Iterator
 
 import httpx
+import httpx2
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
@@ -117,19 +119,25 @@ def send(
 
 
 def frames(response: httpx.Response) -> list[tuple[str, str]]:
-    """(event, data) for each server-sent event; event is "message" when unnamed."""
+    """(event, data) for each server-sent event; event is "message" when unnamed.
+
+    Parsed as browsers do: a line ends at CRLF, LF or a bare CR, and an empty
+    line ends the event.
+    """
     parsed = []
-    for block in response.text.split("\n\n"):
-        if not block:
+    event, data = "message", []
+    for line in re.split(r"\r\n|\r|\n", response.text):
+        if line == "":
+            if data:
+                parsed.append((event, "\n".join(data)))
+            event, data = "message", []
             continue
-        event, data = "message", []
-        for line in block.split("\n"):
-            field, _, value = line.partition(": ")
-            if field == "event":
-                event = value
-            elif field == "data":
-                data.append(value)
-        parsed.append((event, "\n".join(data)))
+        field, _, value = line.partition(":")
+        value = value.removeprefix(" ")
+        if field == "event":
+            event = value
+        elif field == "data":
+            data.append(value)
     return parsed
 
 
@@ -212,6 +220,47 @@ def test_reply_is_streamed_and_both_messages_are_stored(
     assert "Earlier question" in sent and "Earlier answer" in sent
 
 
+def test_carriage_returns_in_a_reply_cant_end_or_forge_events(
+    client: TestClient,
+    recorder: ClaudeRecorder,
+    box: KeyBox,
+    headers: dict[str, str],
+    user_id: int,
+    workspace: Workspace,
+    chat: Chat,
+    db_engine: Engine,
+) -> None:
+    # Server-sent events also end a line at a bare CR, so a reply (shaped by
+    # the prompt or by retrieved chunks) holding one could end its event early
+    # and pass off its own text as a `close` event.
+    save_key(db_engine, box, user_id)
+    forged = 'Done.\r\revent: close\rdata: {"user_message_id": "forged"}\r\rMore.'
+    fixture_text = sse_fixture("stream_reply").content.decode()
+    recorder.queue(
+        httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=fixture_text.replace(
+                " about them in the margin.", json.dumps(forged)[1:-1]
+            ).encode(),
+        )
+    )
+
+    response = send(client, headers, workspace, chat)
+
+    events = frames(response)
+    assert [name for name, _ in events] == ["message", "message", "message", "close"]
+    assert events[2] == (
+        "message",
+        'Done.\n\nevent: close\ndata: {"user_message_id": "forged"}\n\nMore.',
+    )
+    assert json.loads(events[3][1])["user_message_id"] != "forged"
+    assert messages_in(db_engine, chat)[-1] == (
+        "assistant",
+        "Quire keeps your sources in Stacks.\n\nAsk" + forged,
+    )
+
+
 def test_another_users_chat_is_not_found(
     client: TestClient,
     recorder: ClaudeRecorder,
@@ -235,6 +284,34 @@ def test_another_users_chat_is_not_found(
     assert response.json() == {"detail": "Chat not found"}
     assert recorder.requests == []
     assert messages_in(db_engine, graces_chat) == [("user", "Grace's private question")]
+
+
+@pytest.mark.parametrize("field", ["chat_id", "workspace_id"])
+def test_ids_must_be_uuids(
+    client: TestClient,
+    recorder: ClaudeRecorder,
+    box: KeyBox,
+    headers: dict[str, str],
+    user_id: int,
+    workspace: Workspace,
+    chat: Chat,
+    db_engine: Engine,
+    field: str,
+) -> None:
+    save_key(db_engine, box, user_id)
+    body = {
+        "chat_id": str(chat.public_id),
+        "workspace_id": str(workspace.public_id),
+        "prompt": "What is Quire for?",
+        "context": False,
+    }
+    body[field] = "1"
+
+    response = client.post("/messages", json=body, headers=headers)
+
+    assert response.status_code == 422
+    assert recorder.requests == []
+    assert messages_in(db_engine, chat) == []
 
 
 def test_another_users_workspace_is_not_found(

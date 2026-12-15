@@ -6,6 +6,7 @@ embeddings provider is chosen; nothing here generates text with Gemini.
 
 import json
 import logging
+import re
 from collections.abc import Iterator
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -83,10 +84,19 @@ def generate_chat_title(
         session.commit()
 
 
+# Server-sent events end a line at CRLF, LF or a bare CR.
+_SSE_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
 def _sse(data: str, event: str | None = None) -> str:
-    """One server-sent event. Each line of the data gets its own `data:` field."""
+    """One server-sent event. Each line of the data gets its own `data:` field.
+
+    Splitting on every kind of line break keeps text from Claude (shaped by the
+    prompt and any retrieved chunks) from ending the event early or adding
+    fields of its own, such as a forged `close` event.
+    """
     lines = [f"event: {event}"] if event else []
-    lines += [f"data: {line}" for line in data.split("\n")]
+    lines += [f"data: {line}" for line in _SSE_LINE_BREAK.split(data)]
     return "\n".join(lines) + "\n\n"
 
 
