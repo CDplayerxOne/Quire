@@ -14,7 +14,7 @@ interface FieldErrorProps {
  */
 export function FieldError({ id, children }: FieldErrorProps) {
   return (
-    <p id={id} role="alert" className="flex items-start gap-1.5 text-[13px] leading-5 text-fg">
+    <p id={id} role="alert" className="flex items-start gap-2 text-[13px] leading-5 text-fg">
       <CircleAlert aria-hidden="true" className="mt-[3px] size-3.5 shrink-0" strokeWidth={1.6} />
       <span>{children}</span>
     </p>
