@@ -1,0 +1,595 @@
+{
+  "better_auth_version": "1.7.30",
+  "options": {
+    "emailAndPassword": {
+      "enabled": true
+    },
+    "user": {
+      "modelName": "auth_user"
+    },
+    "session": {
+      "modelName": "auth_session"
+    },
+    "account": {
+      "modelName": "auth_account"
+    },
+    "verification": {
+      "modelName": "auth_verification"
+    },
+    "plugins": [
+      "username()",
+      "jwt({ schema: { jwks: { modelName: 'auth_jwks' } } })"
+    ]
+  },
+  "sql": [
+    "create table \"auth_user\" (\"id\" text not null primary key, \"name\" text not null, \"email\" text not null unique, \"emailVerified\" boolean not null, \"image\" text, \"createdAt\" timestamptz default CURRENT_TIMESTAMP not null, \"updatedAt\" timestamptz default CURRENT_TIMESTAMP not null, \"username\" text unique, \"displayUsername\" text)",
+    "create table \"auth_session\" (\"id\" text not null primary key, \"expiresAt\" timestamptz not null, \"token\" text not null unique, \"createdAt\" timestamptz default CURRENT_TIMESTAMP not null, \"updatedAt\" timestamptz not null, \"ipAddress\" text, \"userAgent\" text, \"userId\" text not null references \"auth_user\" (\"id\") on delete cascade)",
+    "create table \"auth_account\" (\"id\" text not null primary key, \"accountId\" text not null, \"providerId\" text not null, \"userId\" text not null references \"auth_user\" (\"id\") on delete cascade, \"accessToken\" text, \"refreshToken\" text, \"idToken\" text, \"accessTokenExpiresAt\" timestamptz, \"refreshTokenExpiresAt\" timestamptz, \"scope\" text, \"password\" text, \"createdAt\" timestamptz default CURRENT_TIMESTAMP not null, \"updatedAt\" timestamptz not null)",
+    "create table \"auth_verification\" (\"id\" text not null primary key, \"identifier\" text not null, \"value\" text not null, \"expiresAt\" timestamptz not null, \"createdAt\" timestamptz default CURRENT_TIMESTAMP not null, \"updatedAt\" timestamptz default CURRENT_TIMESTAMP not null)",
+    "create table \"auth_jwks\" (\"id\" text not null primary key, \"publicKey\" text not null, \"privateKey\" text not null, \"createdAt\" timestamptz not null, \"expiresAt\" timestamptz, \"alg\" text, \"crv\" text)",
+    "create index \"auth_session_userId_idx\" on \"auth_session\" (\"userId\")",
+    "create index \"auth_account_userId_idx\" on \"auth_account\" (\"userId\")",
+    "create index \"auth_verification_identifier_idx\" on \"auth_verification\" (\"identifier\")"
+  ],
+  "tables": {
+    "auth_user": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "emailVerified",
+          "type": "boolean",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "image",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "updatedAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "username",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "displayUsername",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "constraints": {
+        "auth_user_email_key": "UNIQUE (email)",
+        "auth_user_pkey": "PRIMARY KEY (id)",
+        "auth_user_username_key": "UNIQUE (username)"
+      },
+      "indexes": {}
+    },
+    "auth_session": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "token",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "updatedAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "ipAddress",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "userAgent",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "constraints": {
+        "auth_session_pkey": "PRIMARY KEY (id)",
+        "auth_session_token_key": "UNIQUE (token)",
+        "auth_session_userId_fkey": "FOREIGN KEY (\"userId\") REFERENCES auth_user(id) ON DELETE CASCADE"
+      },
+      "indexes": {
+        "auth_session_userId_idx": "CREATE INDEX \"auth_session_userId_idx\" ON auth_session USING btree (\"userId\")"
+      }
+    },
+    "auth_account": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "accountId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "providerId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "accessToken",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "refreshToken",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "idToken",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "accessTokenExpiresAt",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "refreshTokenExpiresAt",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "password",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "updatedAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "constraints": {
+        "auth_account_pkey": "PRIMARY KEY (id)",
+        "auth_account_userId_fkey": "FOREIGN KEY (\"userId\") REFERENCES auth_user(id) ON DELETE CASCADE"
+      },
+      "indexes": {
+        "auth_account_userId_idx": "CREATE INDEX \"auth_account_userId_idx\" ON auth_account USING btree (\"userId\")"
+      }
+    },
+    "auth_verification": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "identifier",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "value",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        {
+          "name": "updatedAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "CURRENT_TIMESTAMP"
+        }
+      ],
+      "constraints": {
+        "auth_verification_pkey": "PRIMARY KEY (id)"
+      },
+      "indexes": {
+        "auth_verification_identifier_idx": "CREATE INDEX auth_verification_identifier_idx ON auth_verification USING btree (identifier)"
+      }
+    },
+    "auth_jwks": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "publicKey",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "privateKey",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "alg",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "crv",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "constraints": {
+        "auth_jwks_pkey": "PRIMARY KEY (id)"
+      },
+      "indexes": {}
+    }
+  },
+  "fields": {
+    "user": {
+      "modelName": "auth_user",
+      "fields": {
+        "name": {
+          "type": "string",
+          "required": true,
+          "fieldName": "name",
+          "sortable": true
+        },
+        "email": {
+          "type": "string",
+          "unique": true,
+          "required": true,
+          "fieldName": "email",
+          "sortable": true
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "defaultValue": false,
+          "required": true,
+          "fieldName": "emailVerified",
+          "input": false
+        },
+        "image": {
+          "type": "string",
+          "required": false,
+          "fieldName": "image"
+        },
+        "createdAt": {
+          "type": "date",
+          "defaultValue": "<function>",
+          "required": true,
+          "fieldName": "createdAt"
+        },
+        "updatedAt": {
+          "type": "date",
+          "defaultValue": "<function>",
+          "onUpdate": "<function>",
+          "required": true,
+          "fieldName": "updatedAt"
+        },
+        "username": {
+          "type": "string",
+          "required": false,
+          "sortable": true,
+          "unique": true,
+          "returned": true,
+          "transform": "<function>"
+        },
+        "displayUsername": {
+          "type": "string",
+          "required": false,
+          "transform": "<function>"
+        }
+      }
+    },
+    "session": {
+      "modelName": "auth_session",
+      "fields": {
+        "expiresAt": {
+          "type": "date",
+          "required": true,
+          "fieldName": "expiresAt"
+        },
+        "token": {
+          "type": "string",
+          "required": true,
+          "fieldName": "token",
+          "unique": true
+        },
+        "createdAt": {
+          "type": "date",
+          "required": true,
+          "fieldName": "createdAt",
+          "defaultValue": "<function>"
+        },
+        "updatedAt": {
+          "type": "date",
+          "required": true,
+          "fieldName": "updatedAt",
+          "onUpdate": "<function>"
+        },
+        "ipAddress": {
+          "type": "string",
+          "required": false,
+          "fieldName": "ipAddress"
+        },
+        "userAgent": {
+          "type": "string",
+          "required": false,
+          "fieldName": "userAgent"
+        },
+        "userId": {
+          "type": "string",
+          "fieldName": "userId",
+          "references": {
+            "model": "user",
+            "field": "id",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "index": true
+        }
+      }
+    },
+    "account": {
+      "modelName": "auth_account",
+      "fields": {
+        "accountId": {
+          "type": "string",
+          "required": true,
+          "fieldName": "accountId"
+        },
+        "providerId": {
+          "type": "string",
+          "required": true,
+          "fieldName": "providerId"
+        },
+        "userId": {
+          "type": "string",
+          "references": {
+            "model": "user",
+            "field": "id",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "fieldName": "userId",
+          "index": true
+        },
+        "accessToken": {
+          "type": "string",
+          "required": false,
+          "returned": false,
+          "fieldName": "accessToken"
+        },
+        "refreshToken": {
+          "type": "string",
+          "required": false,
+          "returned": false,
+          "fieldName": "refreshToken"
+        },
+        "idToken": {
+          "type": "string",
+          "required": false,
+          "returned": false,
+          "fieldName": "idToken"
+        },
+        "accessTokenExpiresAt": {
+          "type": "date",
+          "required": false,
+          "returned": false,
+          "fieldName": "accessTokenExpiresAt"
+        },
+        "refreshTokenExpiresAt": {
+          "type": "date",
+          "required": false,
+          "returned": false,
+          "fieldName": "refreshTokenExpiresAt"
+        },
+        "scope": {
+          "type": "string",
+          "required": false,
+          "fieldName": "scope"
+        },
+        "password": {
+          "type": "string",
+          "required": false,
+          "returned": false,
+          "fieldName": "password"
+        },
+        "createdAt": {
+          "type": "date",
+          "required": true,
+          "fieldName": "createdAt",
+          "defaultValue": "<function>"
+        },
+        "updatedAt": {
+          "type": "date",
+          "required": true,
+          "fieldName": "updatedAt",
+          "onUpdate": "<function>"
+        }
+      }
+    },
+    "verification": {
+      "modelName": "auth_verification",
+      "fields": {
+        "identifier": {
+          "type": "string",
+          "required": true,
+          "fieldName": "identifier",
+          "index": true
+        },
+        "value": {
+          "type": "string",
+          "required": true,
+          "fieldName": "value"
+        },
+        "expiresAt": {
+          "type": "date",
+          "required": true,
+          "fieldName": "expiresAt"
+        },
+        "createdAt": {
+          "type": "date",
+          "required": true,
+          "defaultValue": "<function>",
+          "fieldName": "createdAt"
+        },
+        "updatedAt": {
+          "type": "date",
+          "required": true,
+          "defaultValue": "<function>",
+          "onUpdate": "<function>",
+          "fieldName": "updatedAt"
+        }
+      }
+    },
+    "jwks": {
+      "modelName": "auth_jwks",
+      "fields": {
+        "publicKey": {
+          "type": "string",
+          "required": true
+        },
+        "privateKey": {
+          "type": "string",
+          "required": true
+        },
+        "createdAt": {
+          "type": "date",
+          "required": true
+        },
+        "expiresAt": {
+          "type": "date",
+          "required": false
+        },
+        "alg": {
+          "type": "string",
+          "required": false
+        },
+        "crv": {
+          "type": "string",
+          "required": false
+        }
+      },
+      "indexes": []
+    }
+  }
+}

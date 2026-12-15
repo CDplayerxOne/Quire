@@ -18,6 +18,10 @@ class UserCreate(UserBase):
 
 class User(UserBase, table=True):
     id: int | None = Field(default=None, primary_key=True, index=True)
+    # Better Auth's user id (the token's sub). Null only for rows from before
+    # Better Auth; those are linked by verified email on first sign-in.
+    auth_user_id: str | None = Field(default=None, unique=True, index=True)
+    # Legacy RE:ZERO id, kept until the Clerk-era rows are cleaned up.
     clerk_id: str | None = Field(default=None, index=True)
     email: str = Field(unique=True, index=True)
     username: str | None = Field(default=None, index=True)

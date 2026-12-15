@@ -109,7 +109,7 @@ The two never get mixed up, because each one is only *able* to do its own job.
 
 ## 9. Platform and implementation
 
-- **Auth:** Better Auth in Next.js, with Google sign-in or a username or email plus password, to get away from Clerk lock-in. FastAPI verifies the Better Auth session token.
+- **Auth:** Better Auth in Next.js, with Google sign-in or a username or email plus password, to get away from Clerk lock-in. Next.js gets a short-lived signed token (JWT) from Better Auth and sends it to FastAPI, which checks it against Better Auth's public keys.
 - **Backend:** keep FastAPI.
 - **AI:** Claude API instead of Gemini. **Bring your own key** for now; switch to quotas if Quire ships.
 - The RAG and file pipeline can be reused for Stacks.
@@ -120,7 +120,10 @@ The two never get mixed up, because each one is only *able* to do its own job.
 ### Decided (confirmed by Corey 2026-12-12)
 
 - [x] **Backend:** keep FastAPI.
-- [x] **Auth:** Better Auth runs in Next.js with Google sign-in (and password sign-in, below). FastAPI verifies the Better Auth session token on each request.
+- [x] **Auth:** Better Auth runs in Next.js with Google sign-in (and password sign-in, below). FastAPI verifies a Better Auth token on each request.
+- [x] **API tokens (2026-12-14):** FastAPI verifies Better Auth's signed JWTs (EdDSA, 15 minutes) against its public keys (JWKS). This keeps FastAPI stateless: it never reads the auth tables or shares a secret with Next.js.
+- [x] **Auth tables (2026-12-14):** Alembic owns the schema of Better Auth's tables (`auth_user`, `auth_session`, `auth_account`, `auth_verification`, `auth_jwks`), so the database has one migration history. Better Auth's own `migrate` is never run against it.
+- [x] **Who can sign in (2026-12-14):** any Google account. There is no allowlist or domain limit.
 - [x] **Doc storage:** a doc is stored as block JSON. Text blocks hold markdown. Anchors (threads, citations, diffs) are stored as the quoted text plus its offsets and are re-found after edits. An anchor that can't be re-found becomes orphaned, as in §3.
 - [x] **Staleness:** detected by hashes of the source chunks content was built from. A changed or missing chunk hash marks that content as possibly stale.
 - [x] **Naming: sources live in Stacks** (decided 2026-12-13). It replaces the earlier name, which was too close to what Obsidian calls a folder of notes. Write it as a proper name, with no article and a singular verb: "Stacks is where a workspace's sources live", "add it to Stacks", "Open in Stacks". In code a source is a `StacksSource` and widgets read it through `doc.stacks.query()`.

@@ -6,8 +6,7 @@ alembic
 python-dotenv
 pydantic-settings
 httpx
-clerk-backend-api
-svix
+PyJWT[crypto]==2.15.1
 boto3
 pymupdf
 google-genai
