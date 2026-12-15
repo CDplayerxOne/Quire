@@ -16,6 +16,19 @@ Each file holds one HTTP response:
 | `error_permission.json` | any, with a key that may not use the resource | 403 `permission_error` |
 | `error_rate_limit.json` | any, over the key's rate limit | 429 `rate_limit_error` |
 | `error_overloaded.json` | any, while the API is overloaded | 529 `overloaded_error` |
+| `message_title.json` | `POST /v1/messages` (a chat title) | 200, a `thinking` block (display omitted) and a `text` block |
+| `message_refusal.json` | `POST /v1/messages`, declined by a safety classifier | 200, `stop_reason: "refusal"`, empty `content` |
+| `stream_reply.sse` | `POST /v1/messages` with `stream: true` | 200, server-sent events: a thinking block, three text deltas, `end_turn` |
+| `stream_refusal.sse` | the same, declined before any output | 200, `message_delta` with `stop_reason: "refusal"` and `stop_details` |
+| `stream_overloaded.sse` | the same, overloaded mid-stream | 200, one text delta, then an `error` event (`overloaded_error`) |
+
+The `.sse` files hold the raw event stream, byte for byte; `tests/claude_fakes.py`
+serves them with `content-type: text/event-stream`. Their events follow the API's
+documented streaming shape (`message_start`, `content_block_start`,
+`content_block_delta`, `content_block_stop`, `message_delta`, `message_stop`,
+with `ping` and `error` events where the API sends them). On `claude-opus-5-5`
+thinking is always on and its text is omitted by default, so a reply starts with
+an empty `thinking` block that carries only a `signature_delta`.
 
 ## Recording a fixture
 
@@ -33,6 +46,9 @@ unset ANTHROPIC_API_KEY
 For the 401, send a made-up key. The 403, 429 and 529 bodies are hard to
 produce on demand; their shape is the API's documented error format
 (`{"type": "error", "error": {"type": ..., "message": ...}, "request_id": ...}`).
+
+For a streamed fixture, `POST /v1/messages` with `"stream": true` and save the
+body as it arrives (`curl -N ... > body.sse`).
 
 Then write the fixture by hand from `headers.txt` and `body.json`:
 

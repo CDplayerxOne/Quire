@@ -31,6 +31,25 @@ def fixture(name: str) -> httpx2.Response:
     )
 
 
+def sse_fixture(name: str) -> httpx2.Response:
+    """A recorded streaming response (server-sent events), by file name without `.sse`."""
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/event-stream", "request-id": f"req_fixture_{name}"},
+        content=(FIXTURES / f"{name}.sse").read_bytes(),
+    )
+
+
+def not_retried(response: httpx2.Response) -> httpx2.Response:
+    """The response with the API's `x-should-retry: false`, so the SDK raises at once.
+
+    The API sends this header itself; tests add it to errors the SDK would
+    otherwise retry (429, 5xx) so one queued reply is enough.
+    """
+    response.headers["x-should-retry"] = "false"
+    return response
+
+
 def server_error(status: int = 500) -> httpx2.Response:
     body = {"type": "error", "error": {"type": "api_error", "message": "Internal server error"}}
     return httpx2.Response(status, json=body, headers={"request-id": "req_fixture_api_error"})

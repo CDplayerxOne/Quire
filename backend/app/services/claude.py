@@ -8,9 +8,11 @@ ANTHROPIC_AUTH_TOKEN and any local profile. Routers get clients through the
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import anthropic
+
+from .. import claude_models
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,33 @@ class ClaudeKeyRejectedError(Exception):
 
 class ClaudeUnavailableError(Exception):
     """Claude couldn't be reached, or answered with a server error, so the key wasn't checked."""
+
+
+# What people see when generating fails. Fixed copy: never the API's own message,
+# which can change and isn't written for them.
+KEY_REJECTED_MESSAGE = "Claude didn't accept your API key. Update it in settings."
+NO_PERMISSION_MESSAGE = (
+    "Your API key can't use this model. Check its permissions in the Claude Console."
+)
+RATE_LIMITED_MESSAGE = "Your API key hit its rate limit. Wait a minute and try again."
+BUSY_MESSAGE = "Claude is busy right now. Try again in a moment."
+UNREACHABLE_MESSAGE = "Couldn't reach Claude. Try again."
+DECLINED_MESSAGE = "Claude declined to answer this. Try rewording it."
+FAILED_MESSAGE = "Claude couldn't answer this request. Try again."
+
+
+class ClaudeError(Exception):
+    """Generating failed. `message` is fixed copy that is safe to show the user."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+# Server-side fallbacks: when a safety classifier declines a request, the API
+# re-runs it on the model Anthropic recommends for that kind of refusal, in the
+# same call. The re-run is billed to the user's key at that model's rates.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 def make_client(
@@ -79,3 +108,113 @@ def check_api_key(client: anthropic.Anthropic) -> None:
     except anthropic.APIConnectionError as error:
         logger.warning("Couldn't reach Claude to check an API key (%s)", type(error).__name__)
         raise ClaudeUnavailableError() from None
+
+
+def _error_type(error: anthropic.APIStatusError) -> str | None:
+    """The API's error type, also for errors sent mid-stream (which arrive with HTTP 200)."""
+    error_type = getattr(error, "type", None)
+    if error_type:
+        return str(error_type)
+    body = error.body
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        value = body["error"].get("type")
+        return str(value) if value else None
+    return None
+
+
+def _message_for(error: anthropic.APIError) -> str:
+    if isinstance(error, anthropic.APIConnectionError):
+        return UNREACHABLE_MESSAGE
+    if not isinstance(error, anthropic.APIStatusError):
+        return FAILED_MESSAGE
+    error_type = _error_type(error)
+    if isinstance(error, anthropic.AuthenticationError) or error_type == "authentication_error":
+        return KEY_REJECTED_MESSAGE
+    if isinstance(error, anthropic.PermissionDeniedError) or error_type == "permission_error":
+        return NO_PERMISSION_MESSAGE
+    if isinstance(error, anthropic.RateLimitError) or error_type == "rate_limit_error":
+        return RATE_LIMITED_MESSAGE
+    if error.status_code >= 500 or error_type in ("overloaded_error", "api_error"):
+        return BUSY_MESSAGE
+    return FAILED_MESSAGE
+
+
+def _claude_error(error: anthropic.APIError, doing: str) -> ClaudeError:
+    """Log what went wrong without the key, the prompt or the API's message, and map it."""
+    if isinstance(error, anthropic.APIStatusError):
+        logger.warning(
+            "Claude failed while %s: %s %s (request %s)",
+            doing,
+            type(error).__name__,
+            _error_type(error) or error.status_code,
+            _request_id(error),
+        )
+    else:
+        logger.warning("Claude failed while %s: %s", doing, type(error).__name__)
+    return ClaudeError(_message_for(error))
+
+
+def stream_reply(client: anthropic.Anthropic, prompt: str) -> Iterator[str]:
+    """Stream Claude's reply to a chat prompt, as text deltas in order.
+
+    Raises ClaudeError (with copy for the user) if the request fails, the stream
+    breaks off, or Claude declines to answer. Text already yielded before a
+    failure is not a complete reply and shouldn't be kept.
+    """
+    settings = claude_models.CHAT_REPLY
+    try:
+        with client.beta.messages.stream(
+            model=settings.model,
+            max_tokens=settings.max_tokens,
+            output_config={"effort": settings.effort},
+            messages=[{"role": "user", "content": prompt}],
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        ) as stream:
+            yield from stream.text_stream
+            final = stream.get_final_message()
+    except anthropic.APIError as error:
+        # Not chained: the SDK's exceptions carry the request, key included.
+        raise _claude_error(error, "streaming a reply") from None
+    if final.stop_reason == "refusal":
+        category = final.stop_details.category if final.stop_details else None
+        logger.info("Claude declined a chat reply (category %s)", category)
+        raise ClaudeError(DECLINED_MESSAGE)
+
+
+TITLE_INSTRUCTIONS = (
+    "Write a short title, five words at most, for a chat that starts with the "
+    "message below. Reply with the title only: no quotes and no full stop.\n\n"
+    "<message>\n{prompt}\n</message>"
+)
+MAX_TITLE_LENGTH = 100
+
+
+def _tidy_title(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    return lines[0].strip("\"'\u201c\u201d").strip()[:MAX_TITLE_LENGTH]
+
+
+def write_title(client: anthropic.Anthropic, prompt: str) -> str | None:
+    """A short title for a chat that starts with this prompt.
+
+    None if Claude declined, ran out of tokens or wrote nothing, so the chat
+    keeps its name. Raises ClaudeError if the request fails.
+    """
+    settings = claude_models.CHAT_TITLE
+    try:
+        message = client.messages.create(
+            model=settings.model,
+            max_tokens=settings.max_tokens,
+            output_config={"effort": settings.effort},
+            messages=[{"role": "user", "content": TITLE_INSTRUCTIONS.format(prompt=prompt)}],
+        )
+    except anthropic.APIError as error:
+        raise _claude_error(error, "writing a chat title") from None
+    if message.stop_reason != "end_turn":
+        logger.info("No chat title: Claude stopped with %s", message.stop_reason)
+        return None
+    text = "".join(block.text for block in message.content if block.type == "text")
+    return _tidy_title(text) or None
