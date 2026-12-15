@@ -6,6 +6,7 @@ import httpx2
 import pytest
 
 from app.services.claude import (
+    ClaudeBillingError,
     ClaudeKeyRejectedError,
     ClaudeUnavailableError,
     check_api_key,
@@ -64,6 +65,16 @@ def test_rejected_key(name: str) -> None:
 
     with pytest.raises(ClaudeKeyRejectedError):
         check_api_key(recorder.client(USER_KEY))
+
+
+def test_billing_problem_is_its_own_error() -> None:
+    # A 402 isn't Claude being unreachable: the account behind the key has to fix billing.
+    recorder = ClaudeRecorder(fixture("error_billing"))
+
+    with pytest.raises(ClaudeBillingError) as raised:
+        check_api_key(recorder.client(USER_KEY))
+
+    assert raised.value.__cause__ is None
 
 
 def test_rate_limited_key_is_accepted() -> None:

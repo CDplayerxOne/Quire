@@ -29,6 +29,10 @@ BAD_FORMAT = (
 )
 REJECTED = "Claude didn't accept this key. Copy it again from the Claude Console and paste it here."
 UNREACHABLE = "Couldn't reach Claude to check the key. Try again."
+BILLING = (
+    "There's a billing problem with this key's Claude account. Fix it in the Claude Console, "
+    "then save the key again."
+)
 NOT_CONFIGURED = "Saving API keys isn't set up on this server."
 
 
@@ -156,6 +160,19 @@ def test_key_claude_rejects_is_a_422(
 
     assert response.status_code == 422
     assert response.json() == {"detail": REJECTED}
+    assert_key_hidden(response, logs, KEY)
+
+
+def test_billing_problem_is_a_422_with_its_own_message(
+    client: TestClient, logs: pytest.LogCaptureFixture
+) -> None:
+    recorder = ClaudeRecorder(fixture("error_billing"))
+    app.dependency_overrides[get_claude_client_factory] = lambda: recorder.client
+
+    response = put(client, {"api_key": KEY})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": BILLING}
     assert_key_hidden(response, logs, KEY)
 
 

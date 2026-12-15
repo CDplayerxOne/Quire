@@ -28,6 +28,10 @@ class ClaudeUnavailableError(Exception):
     """Claude couldn't be reached, or answered with a server error, so the key wasn't checked."""
 
 
+class ClaudeBillingError(Exception):
+    """Claude answered 402: the account behind the key has a billing problem to fix."""
+
+
 def make_client(
     api_key: str, *, http_client: anthropic.DefaultHttpxClient | None = None
 ) -> anthropic.Anthropic:
@@ -55,8 +59,8 @@ def check_api_key(client: anthropic.Anthropic) -> None:
     """Make the cheapest authenticated call to see whether Claude accepts the client's key.
 
     Returns if the key works, or if Claude rate-limited it (which means it was
-    recognised). Raises ClaudeKeyRejectedError or ClaudeUnavailableError
-    otherwise. Errors and logs never include the key: the SDK's exceptions
+    recognised). Raises ClaudeKeyRejectedError, ClaudeBillingError or
+    ClaudeUnavailableError otherwise. Errors and logs never include the key: the SDK's exceptions
     carry the request, headers and all, so they are not chained.
     """
     try:
@@ -66,6 +70,11 @@ def check_api_key(client: anthropic.Anthropic) -> None:
             "Claude rejected an API key (%s, request %s)", error.status_code, _request_id(error)
         )
         raise ClaudeKeyRejectedError() from None
+    except anthropic.PaymentRequiredError as error:
+        logger.info(
+            "Claude reported a billing problem for an API key (request %s)", _request_id(error)
+        )
+        raise ClaudeBillingError() from None
     except anthropic.RateLimitError as error:
         logger.info("Claude rate-limited an API key check (request %s)", _request_id(error))
         return

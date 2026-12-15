@@ -158,10 +158,11 @@ def test_rate_limited_key_is_saved(
     [
         (fixture("error_authentication"), 422),
         (fixture("error_permission"), 422),
+        (fixture("error_billing"), 422),
         (fixture("error_overloaded"), 503),
         (connection_error(), 503),
     ],
-    ids=["rejected", "forbidden", "overloaded", "connection"],
+    ids=["rejected", "forbidden", "billing", "overloaded", "connection"],
 )
 def test_failed_check_saves_nothing_and_keeps_the_old_key(
     client: TestClient,
