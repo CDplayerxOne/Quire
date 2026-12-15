@@ -28,6 +28,10 @@ RATE_LIMITED = "Your API key hit its rate limit. Wait a minute and try again."
 BUSY = "Claude is busy right now. Try again in a moment."
 UNREACHABLE = "Couldn't reach Claude. Try again."
 DECLINED = "Claude declined to answer this. Try rewording it."
+BILLING = (
+    "There's a billing problem with your Claude account. Fix it in the Claude Console, "
+    "then try again."
+)
 
 
 def body(request: httpx2.Request) -> dict[str, Any]:
@@ -101,12 +105,13 @@ def test_refused_reply_raises_with_fixed_copy() -> None:
     [
         (fixture("error_authentication"), KEY_REJECTED),
         (fixture("error_permission"), NO_PERMISSION),
+        (fixture("error_billing"), BILLING),
         (not_retried(fixture("error_rate_limit")), RATE_LIMITED),
         (not_retried(fixture("error_overloaded")), BUSY),
         (not_retried(server_error(500)), BUSY),
         (sse_fixture("stream_overloaded"), BUSY),
     ],
-    ids=["401", "403", "429", "529", "500", "overloaded-mid-stream"],
+    ids=["401", "403", "402", "429", "529", "500", "overloaded-mid-stream"],
 )
 def test_reply_errors_map_to_fixed_copy(response: httpx2.Response, message: str) -> None:
     recorder = ClaudeRecorder(response)

@@ -40,6 +40,10 @@ KEY_REJECTED_MESSAGE = "Claude didn't accept your API key. Update it in settings
 NO_PERMISSION_MESSAGE = (
     "Your API key can't use this model. Check its permissions in the Claude Console."
 )
+BILLING_MESSAGE = (
+    "There's a billing problem with your Claude account. Fix it in the Claude Console, "
+    "then try again."
+)
 RATE_LIMITED_MESSAGE = "Your API key hit its rate limit. Wait a minute and try again."
 BUSY_MESSAGE = "Claude is busy right now. Try again in a moment."
 UNREACHABLE_MESSAGE = "Couldn't reach Claude. Try again."
@@ -141,6 +145,8 @@ def _message_for(error: anthropic.APIError) -> str:
         return KEY_REJECTED_MESSAGE
     if isinstance(error, anthropic.PermissionDeniedError) or error_type == "permission_error":
         return NO_PERMISSION_MESSAGE
+    if isinstance(error, anthropic.PaymentRequiredError) or error_type == "billing_error":
+        return BILLING_MESSAGE
     if isinstance(error, anthropic.RateLimitError) or error_type == "rate_limit_error":
         return RATE_LIMITED_MESSAGE
     if error.status_code >= 500 or error_type in ("overloaded_error", "api_error"):
