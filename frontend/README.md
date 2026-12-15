@@ -1,6 +1,6 @@
 # Quire frontend
 
-The Next.js 16 frontend for Quire (App Router, React 19, Tailwind CSS v4, TanStack Query). Read [AGENTS.md](AGENTS.md) and the root [AGENTS.md](../AGENTS.md) before changing code. Much of the code here is still the legacy RE:ZERO app (Clerk sign-in, chats and clips) and is being replaced.
+The Next.js 16 frontend for Quire (App Router, React 19, Tailwind CSS v4, TanStack Query). Read [AGENTS.md](AGENTS.md) and the root [AGENTS.md](../AGENTS.md) before changing code. The legacy RE:ZERO pages are gone; until the Docs and Stacks screens land, the app has a placeholder home page and sign-in.
 
 ## Setup
 
@@ -10,18 +10,11 @@ Install Node.js 22.22 or newer (`.nvmrc` pins Node 22), then install the depende
 npm ci
 ```
 
-Create `.env.local` in this directory:
-
-```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
-NEXT_PUBLIC_API_URL=http://localhost:8000
-```
-
-The backend must be running separately. See [backend/README.md](../backend/README.md) for PostgreSQL, migrations, Clerk, Gemini and S3 configuration.
+Create `.env.local` in this directory with the sign-in variables below. Nothing in the frontend calls the backend yet, but sign-in uses the backend's database and its migrations. See [backend/README.md](../backend/README.md) for PostgreSQL, migrations and the backend's own configuration.
 
 ### Sign-in (Better Auth)
 
-Quire signs people in through [Better Auth](https://www.better-auth.com/), which runs inside Next.js at `/api/auth/*`, with Google or with a username or email and a password. Add these to `.env.local` as well:
+Quire signs people in through [Better Auth](https://www.better-auth.com/), which runs inside Next.js at `/api/auth/*`, with Google or with a username or email and a password. Put these in `.env.local`:
 
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
@@ -53,7 +46,7 @@ Anyone can create an account at `/sign-in?mode=sign-up` with a username, an emai
 
 None of these are needed to build the app or run the tests: the auth instance is created the first time a request uses it, and a missing variable is named in the error then. Pages that only look for a session don't need them either while nobody is signed in.
 
-Better Auth keeps its data in `auth_user`, `auth_session`, `auth_account`, `auth_verification` and `auth_jwks` (prefixed because the backend already has a `user` table). The username plugin adds two nullable text columns to `auth_user`: `username` (with a unique index) and `displayUsername`. The backend's Alembic migrations create those tables and columns, and Better Auth refuses requests while a column is missing: run `alembic upgrade head` in `backend/` (see [backend/README.md](../backend/README.md)). Don't run Better Auth's own `migrate` or `generate` commands; Alembic owns the schema. Clerk is still used by the legacy pages until it's removed.
+Better Auth keeps its data in `auth_user`, `auth_session`, `auth_account`, `auth_verification` and `auth_jwks` (prefixed because the backend already has a `user` table). The username plugin adds two nullable text columns to `auth_user`: `username` (with a unique index) and `displayUsername`. The backend's Alembic migrations create those tables and columns, and Better Auth refuses requests while a column is missing: run `alembic upgrade head` in `backend/` (see [backend/README.md](../backend/README.md)). Don't run Better Auth's own `migrate` or `generate` commands; Alembic owns the schema.
 
 ### Calling the API
 
