@@ -33,7 +33,7 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 | Frontend | Next.js 16, React 19, Tailwind v4, TanStack Query | Same, styled with the Quire design system |
 | Backend | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 (kept) |
 | Auth | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs |
-| AI | Google Gemini | Claude API, bring your own key |
+| AI | Claude API with each user's own key for chat replies and titles; Google Gemini for embeddings only | Claude API, bring your own key; embeddings provider to be decided |
 
 ## Current implementation (RE:ZERO)
 
@@ -41,7 +41,7 @@ These pieces exist today in the backend. Some will carry over into Stacks. The R
 
 - **File uploads:** the client uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
 - **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.
-- **Streaming:** responses stream over server-sent events.
+- **Replies:** Claude writes chat replies and chat titles with the signed-in user's own API key (see [backend/README.md](backend/README.md#generating-with-claude)). Replies stream over server-sent events.
 - **Users:** the backend creates a user row on the first request that carries a valid Better Auth token (`GET /me` returns it).
 
 ## Running the current code
@@ -55,7 +55,7 @@ Install the following before starting the application:
 - PostgreSQL with the `pgvector` extension
 - An AWS S3 bucket
 - A Google OAuth client for sign-in (see [frontend/README.md](frontend/README.md#sign-in-better-auth))
-- A Google Gemini API key
+- A Google Gemini API key, only to embed uploaded files (chat replies use each user's own Claude API key)
 
 ### Setup
 
@@ -143,7 +143,7 @@ AWS_REGION=us-east-1
 BUCKET_NAME=your-s3-bucket
 ```
 
-Update `DATABASE_URL` and the service credentials for your environment. The AWS variables use the standard names recognized by boto3. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; generate one with the command in [backend/README.md](backend/README.md#claude-api-keys).
+Update `DATABASE_URL` and the service credentials for your environment. `GENAI_API_KEY` is only needed to embed uploaded files; the API starts without it. The AWS variables use the standard names recognized by boto3. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; generate one with the command in [backend/README.md](backend/README.md#claude-api-keys).
 
 Apply the existing database migrations:
 
