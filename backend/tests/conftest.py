@@ -10,8 +10,8 @@ from app.main import app
 
 @pytest.fixture
 def client() -> TestClient:
-    # Not used as a context manager on purpose: that would run the lifespan,
-    # which creates tables and so needs a live Postgres.
+    # Startup needs no database (Alembic owns the schema), but routes that
+    # query one still do: those tests use db_engine and are marked integration.
     return TestClient(app)
 
 

@@ -5,7 +5,7 @@ server's API_KEY_ENCRYPTION_KEYS. One row per user and provider; deleting a
 user deletes their keys.
 
 Revision ID: 9bf28c21e97e
-Revises: e81dbfbceb1b
+Revises: 7c1d4e9a2b5f
 Create Date: 2026-12-15 10:00:00.000000
 
 """
@@ -16,7 +16,7 @@ import sqlmodel
 
 # revision identifiers, used by Alembic.
 revision = '9bf28c21e97e'
-down_revision = 'e81dbfbceb1b'
+down_revision = '7c1d4e9a2b5f'
 branch_labels = None
 depends_on = None
 

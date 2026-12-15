@@ -83,10 +83,10 @@ def test_same_subject_reuses_the_user(
     assert len(users_with_email(db_engine, f"same-{tag}@example.com")) == 1
 
 
-def add_legacy_user(engine: Engine, email: str, tag: str) -> int:
+def add_legacy_user(engine: Engine, email: str) -> int:
     """A row from before Better Auth: it has an email but no auth_user_id."""
     with Session(engine) as session:
-        legacy = User(email=email, username="legacy", clerk_id=f"user_{tag}")
+        legacy = User(email=email, username="legacy")
         session.add(legacy)
         session.commit()
         assert legacy.id is not None
@@ -97,7 +97,7 @@ def test_existing_unlinked_row_is_linked_by_verified_email(
     client: TestClient, key: SigningKey, tag: str, db_engine: Engine
 ) -> None:
     email = f"legacy-{tag}@example.com"
-    legacy_id = add_legacy_user(db_engine, email, tag)
+    legacy_id = add_legacy_user(db_engine, email)
 
     response = me(client, key.token(sub=f"ba-{tag}", email=email.upper(), emailVerified=True))
 
@@ -105,7 +105,6 @@ def test_existing_unlinked_row_is_linked_by_verified_email(
     assert response.json()["id"] == legacy_id
     [user] = users_with_email(db_engine, email)
     assert user.auth_user_id == f"ba-{tag}"
-    assert user.clerk_id == f"user_{tag}"
 
 
 @pytest.mark.parametrize(
@@ -117,7 +116,7 @@ def test_unverified_email_does_not_link_an_existing_row(
     client: TestClient, key: SigningKey, tag: str, db_engine: Engine, email_verified: object
 ) -> None:
     email = f"legacy-{tag}@example.com"
-    legacy_id = add_legacy_user(db_engine, email, tag)
+    legacy_id = add_legacy_user(db_engine, email)
 
     response = me(client, key.token(sub=f"ba-{tag}", email=email, emailVerified=email_verified))
 
