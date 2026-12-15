@@ -18,6 +18,23 @@ const env: AuthEnv = {
   GOOGLE_CLIENT_SECRET: "test-client-secret",
 };
 
+function cookieHeader(response: Response): string {
+  return response.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";", 1)[0])
+    .join("; ");
+}
+
+function signUpBody(overrides: Record<string, unknown> = {}) {
+  return {
+    username: "Ada_L",
+    email: "ada@example.com",
+    password: "correct horse battery",
+    name: "Ada_L",
+    ...overrides,
+  };
+}
+
 function emptyDb(): MemoryDB {
   return {
     auth_user: [],
@@ -105,21 +122,6 @@ describe("createAuth", () => {
     expect(location.searchParams.get("error")).toBeTruthy();
   });
 
-  it("refuses email and password sign-up", async () => {
-    const db = emptyDb();
-    const auth = createAuth({ database: memoryAdapter(db), env });
-    const response = await auth.handler(
-      post("/sign-up/email", {
-        email: "someone@example.com",
-        password: "a-long-enough-password",
-        name: "Someone",
-      }),
-    );
-    expect(response.status).toBeGreaterThanOrEqual(400);
-    expect(response.status).toBeLessThan(500);
-    expect(db.auth_user).toHaveLength(0);
-  });
-
   it("publishes an Ed25519 signing key at /api/auth/jwks", async () => {
     const db = emptyDb();
     const auth = createAuth({ database: memoryAdapter(db), env });
@@ -151,6 +153,7 @@ describe("createAuth", () => {
     expect(payload.sub).toBe(user.id);
     expect(payload.email).toBe("ada@example.com");
     expect(payload.name).toBe("Ada Lovelace");
+    expect(payload.emailVerified).toBe(true);
     expect(payload.aud).toBe("quire-api");
     expect(payload.exp).toEqual(expect.any(Number));
     expect(payload.iat).toEqual(expect.any(Number));
@@ -242,5 +245,290 @@ describe("getAuth", () => {
     const second = (await import("./auth")).getAuth().options.database;
     expect(second).toBeInstanceOf(Pool);
     expect(second).toBe(first);
+  });
+});
+
+describe("password sign-in", () => {
+  it("creates a user with a username and signs them in", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const response = await auth.handler(post("/sign-up/email", signUpBody()));
+
+    expect(response.status).toBe(200);
+    // Usernames are stored lowercase; the typed form is kept for display.
+    expect(db.auth_user).toEqual([
+      expect.objectContaining({
+        email: "ada@example.com",
+        username: "ada_l",
+        displayUsername: "Ada_L",
+        emailVerified: false,
+      }),
+    ]);
+    expect(db.auth_account).toEqual([
+      expect.objectContaining({ providerId: "credential", password: expect.any(String) }),
+    ]);
+    expect(cookieHeader(response)).toMatch(/session_token=/);
+  });
+
+  it.each([
+    ["username", "/sign-in/username", { username: "ADA_L" }],
+    ["email", "/sign-in/email", { email: "Ada@Example.com" }],
+  ])("signs in by %s", async (_, path, identifier) => {
+    const auth = createAuth({ database: memoryAdapter(emptyDb()), env });
+    await auth.handler(post("/sign-up/email", signUpBody()));
+
+    const response = await auth.handler(
+      post(path, { ...identifier, password: "correct horse battery" }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(cookieHeader(response)).toMatch(/session_token=/);
+  });
+
+  it.each([
+    ["/sign-in/username", { username: "ada_l" }],
+    ["/sign-in/email", { email: "ada@example.com" }],
+    ["/sign-in/username", { username: "nobody" }],
+  ])("refuses a wrong password or unknown user at %s", async (path, identifier) => {
+    const auth = createAuth({ database: memoryAdapter(emptyDb()), env });
+    await auth.handler(post("/sign-up/email", signUpBody()));
+
+    const response = await auth.handler(post(path, { ...identifier, password: "wrong password" }));
+
+    expect(response.status).toBe(401);
+    expect(cookieHeader(response)).not.toMatch(/session_token=/);
+  });
+
+  it("refuses a username that's taken, whatever its case", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    await auth.handler(post("/sign-up/email", signUpBody()));
+
+    const response = await auth.handler(
+      post("/sign-up/email", signUpBody({ username: "ADA_l", email: "other@example.com" })),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "USERNAME_IS_ALREADY_TAKEN" });
+    expect(db.auth_user).toHaveLength(1);
+  });
+
+  it.each([
+    ["is too short", { password: "seven77" }, "PASSWORD_TOO_SHORT"],
+    ["is too long", { password: "x".repeat(129) }, "PASSWORD_TOO_LONG"],
+  ])("refuses a password that %s", async (_, overrides, code) => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const response = await auth.handler(post("/sign-up/email", signUpBody(overrides)));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code });
+    expect(db.auth_user).toHaveLength(0);
+  });
+
+  it.each([
+    ["is too short", "ab", "USERNAME_TOO_SHORT"],
+    ["is too long", "a".repeat(31), "USERNAME_TOO_LONG"],
+    ["has a space", "ada l", "INVALID_USERNAME"],
+    ["has an @", "ada@l", "INVALID_USERNAME"],
+  ])("refuses a username that %s", async (_, username, code) => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const response = await auth.handler(post("/sign-up/email", signUpBody({ username })));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code });
+    expect(db.auth_user).toHaveLength(0);
+  });
+
+  it("puts emailVerified false in API tokens for password accounts", async () => {
+    const auth = createAuth({ database: memoryAdapter(emptyDb()), env });
+    const signUp = await auth.handler(post("/sign-up/email", signUpBody()));
+    const headers = new Headers({ cookie: cookieHeader(signUp) });
+
+    const { token } = await auth.api.getToken({ headers });
+
+    expect(decodeJwt(token)).toMatchObject({ email: "ada@example.com", emailVerified: false });
+  });
+
+  it("won't let a sign-up mark its own email verified", async () => {
+    // The backend trusts emailVerified when it links legacy rows by email.
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+
+    await auth.handler(post("/sign-up/email", signUpBody({ emailVerified: true })));
+
+    expect(db.auth_user).toEqual([expect.objectContaining({ emailVerified: false })]);
+  });
+
+  it("requires a username to create an account", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const withoutUsername: Record<string, unknown> = signUpBody();
+    delete withoutUsername.username;
+
+    const response = await auth.handler(post("/sign-up/email", withoutUsername));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "INVALID_USERNAME" });
+    expect(db.auth_user).toHaveLength(0);
+  });
+
+  it("keeps the display username to the username's own letters", async () => {
+    // Otherwise "eve" could show up as "Grace".
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+
+    const response = await auth.handler(
+      post("/sign-up/email", signUpBody({ username: "eve", displayUsername: "Grace" })),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "INVALID_DISPLAY_USERNAME" });
+    expect(db.auth_user).toHaveLength(0);
+  });
+
+  it("keeps the display username in step when the username changes", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    const signUp = await auth.handler(post("/sign-up/email", signUpBody()));
+    const cookie = cookieHeader(signUp);
+    const update = (body: unknown) => {
+      const request = post("/update-user", body);
+      request.headers.set("cookie", cookie);
+      return auth.handler(request);
+    };
+
+    expect((await update({ username: "Ada_Byron" })).status).toBe(200);
+    expect(db.auth_user).toEqual([
+      expect.objectContaining({ username: "ada_byron", displayUsername: "Ada_Byron" }),
+    ]);
+
+    const renamed = await update({ displayUsername: "Grace" });
+    expect(renamed.status).toBe(400);
+    expect(await renamed.json()).toMatchObject({ code: "INVALID_DISPLAY_USERNAME" });
+    expect(db.auth_user).toEqual([expect.objectContaining({ displayUsername: "Ada_Byron" })]);
+  });
+});
+
+describe("account linking", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** An unsigned ID token: Better Auth reads Google's profile from it after the code exchange. */
+  function googleIdToken(claims: Record<string, unknown>): string {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    return `${encode({ alg: "RS256", typ: "JWT" })}.${encode(claims)}.signature`;
+  }
+
+  /**
+   * Runs a whole Google sign-in for `email`. Only Google's token endpoint is
+   * stubbed; the state, cookies and callback go through Better Auth as usual.
+   */
+  async function signInWithGoogle(auth: Auth, email: string) {
+    const start = await auth.handler(
+      post("/sign-in/social", {
+        provider: "google",
+        callbackURL: "/dashboard",
+        errorCallbackURL: "/sign-in",
+      }),
+    );
+    const { url } = (await start.json()) as { url: string };
+    const state = new URL(url).searchParams.get("state") ?? "";
+    const idToken = googleIdToken({
+      iss: "https://accounts.google.com",
+      aud: env.GOOGLE_CLIENT_ID,
+      sub: "google-subject-1",
+      email,
+      email_verified: true,
+      name: "Google Person",
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const target = input instanceof Request ? input.url : String(input);
+        if (!target.startsWith("https://oauth2.googleapis.com/token")) {
+          throw new Error(`Unexpected request to ${target}`);
+        }
+        return Response.json({
+          access_token: "google-access-token",
+          id_token: idToken,
+          token_type: "Bearer",
+          expires_in: 3600,
+          scope: "openid email profile",
+        });
+      }),
+    );
+    return auth.handler(
+      new Request(
+        `${BASE_URL}/api/auth/callback/google?code=google-code&state=${encodeURIComponent(state)}`,
+        { headers: { cookie: cookieHeader(start) } },
+      ),
+    );
+  }
+
+  it("signs a new Google user in, as a control for the tests below", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+
+    const response = await signInWithGoogle(auth, "grace@example.com");
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/dashboard");
+    expect(db.auth_user).toEqual([
+      expect.objectContaining({ email: "grace@example.com", emailVerified: true }),
+    ]);
+  });
+
+  it("won't join a Google sign-in to a password account with the same unverified email", async () => {
+    // Someone signs up with another person's address. When that person signs in
+    // with Google, they must not land in (or be merged into) that account.
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    await auth.handler(post("/sign-up/email", signUpBody({ email: "grace@example.com" })));
+    const [squatter] = db.auth_user as { id: string }[];
+    const sessionsBefore = db.auth_session.length;
+
+    const response = await signInWithGoogle(auth, "grace@example.com");
+
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location") ?? "", BASE_URL);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("error")).toBe("account_not_linked");
+    expect(db.auth_account).toEqual([
+      expect.objectContaining({ userId: squatter.id, providerId: "credential" }),
+    ]);
+    expect(db.auth_user).toEqual([expect.objectContaining({ emailVerified: false })]);
+    expect(db.auth_session).toHaveLength(sessionsBefore);
+  });
+
+  it("won't add a password to a Google account with the same email", async () => {
+    const db = emptyDb();
+    const auth = createAuth({ database: memoryAdapter(db), env });
+    await signInWithGoogle(auth, "grace@example.com");
+
+    const response = await auth.handler(
+      post("/sign-up/email", signUpBody({ email: "grace@example.com" })),
+    );
+
+    expect(response.status).toBe(422);
+    expect(db.auth_user).toHaveLength(1);
+    expect(db.auth_account).toEqual([expect.objectContaining({ providerId: "google" })]);
+    const signIn = await auth.handler(
+      post("/sign-in/email", { email: "grace@example.com", password: "correct horse battery" }),
+    );
+    expect(signIn.status).toBe(401);
+  });
+
+  it("links only when both emails are verified, and never by provider name alone", async () => {
+    const auth = createAuth({ database: memoryAdapter(emptyDb()), env });
+    expect(auth.options.account?.accountLinking).toEqual({
+      enabled: true,
+      requireLocalEmailVerified: true,
+      trustedProviders: [],
+      allowDifferentEmails: false,
+      updateUserInfoOnLink: false,
+    });
   });
 });

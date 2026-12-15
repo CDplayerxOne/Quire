@@ -1,0 +1,145 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRouter } from "next/navigation";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { authClient } from "@/lib/auth-client";
+
+import { PasswordSignInForm } from "./PasswordSignInForm";
+
+vi.mock("next/navigation", () => ({ useRouter: vi.fn() }));
+vi.mock("@/lib/auth-client", () => ({
+  authClient: { signIn: { email: vi.fn(), username: vi.fn() } },
+}));
+
+const signInEmail = vi.mocked(authClient.signIn.email);
+const signInUsername = vi.mocked(authClient.signIn.username);
+const replace = vi.fn();
+
+const WRONG_USERNAME = "That username or password isn't right. Check them and try again.";
+const WRONG_EMAIL = "That email or password isn't right. Check them and try again.";
+
+beforeEach(() => {
+  signInEmail.mockReset();
+  signInUsername.mockReset();
+  replace.mockReset();
+  vi.mocked(useRouter).mockReturnValue({ replace } as unknown as ReturnType<typeof useRouter>);
+});
+
+async function fillAndSubmit(identifier: string, password = "correct horse") {
+  await userEvent.type(screen.getByLabelText("Username or email"), identifier);
+  await userEvent.type(screen.getByLabelText("Password"), password);
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+}
+
+describe("PasswordSignInForm", () => {
+  it("has labelled fields that password managers recognise, and a large button", () => {
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    const identifier = screen.getByLabelText("Username or email");
+    expect(identifier).toHaveAttribute("autocomplete", "username");
+    expect(identifier).toBeRequired();
+    expect(identifier).toHaveClass("h-11");
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveAttribute("type", "password");
+    expect(password).toHaveAttribute("autocomplete", "current-password");
+    expect(password).toBeRequired();
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveClass("h-11");
+    expect(screen.queryByText(/forgot/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("signs in by username and goes to the callback", async () => {
+    signInUsername.mockResolvedValue({ data: {}, error: null } as never);
+    render(<PasswordSignInForm callbackURL="/w/1/docs" />);
+
+    await fillAndSubmit(" Ada_L ");
+
+    expect(signInUsername).toHaveBeenCalledWith({ username: "Ada_L", password: "correct horse" });
+    expect(signInEmail).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("/w/1/docs");
+  });
+
+  it("signs in by email when the identifier has an @", async () => {
+    signInEmail.mockResolvedValue({ data: {}, error: null } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada@example.com");
+
+    expect(signInEmail).toHaveBeenCalledWith({
+      email: "ada@example.com",
+      password: "correct horse",
+    });
+    expect(signInUsername).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("/");
+  });
+
+  it("shows that it's signing in and blocks a second submit", async () => {
+    signInUsername.mockReturnValue(new Promise(() => {}) as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    expect(screen.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+  });
+
+  it.each([
+    ["ada_l", { status: 401, code: "INVALID_USERNAME_OR_PASSWORD" }, WRONG_USERNAME],
+    ["ab", { status: 422, code: "USERNAME_TOO_SHORT" }, WRONG_USERNAME],
+    ["ada@example.com", { status: 401, code: "INVALID_EMAIL_OR_PASSWORD" }, WRONG_EMAIL],
+    ["ada@", { status: 400, code: "INVALID_EMAIL" }, WRONG_EMAIL],
+    ["ada_l", { status: 429 }, "Too many tries. Wait a minute, then try again."],
+    ["ada_l", { status: 500 }, "Couldn't sign in. Check your connection and try again."],
+  ])("explains a refused sign-in for %s (%o)", async (identifier, error, message) => {
+    signInUsername.mockResolvedValue({ data: null, error } as never);
+    signInEmail.mockResolvedValue({ data: null, error } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit(identifier);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("marks both fields invalid, reads the message with them, focuses the password", async () => {
+    signInUsername.mockResolvedValue({
+      data: null,
+      error: { status: 401, code: "INVALID_USERNAME_OR_PASSWORD" },
+    } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    await screen.findByRole("alert");
+    for (const label of ["Username or email", "Password"]) {
+      const field = screen.getByLabelText(label);
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(field).toHaveAccessibleDescription(WRONG_USERNAME);
+    }
+    expect(screen.getByLabelText("Password")).toHaveFocus();
+  });
+
+  it("puts focus back on the button when the fields weren't the problem", async () => {
+    signInUsername.mockResolvedValue({ data: null, error: { status: 500 } } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    await screen.findByRole("alert");
+    expect(screen.getByLabelText("Username or email")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveFocus();
+  });
+
+  it("explains a network failure", async () => {
+    signInUsername.mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't sign in. Check your connection and try again.",
+    );
+  });
+});

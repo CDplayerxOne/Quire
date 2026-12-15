@@ -35,7 +35,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 
 | Area | Today (RE:ZERO) | Target (Quire) |
 |---|---|---|
-| Auth | Better Auth (in Next.js) with Google sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS) | Better Auth (in Next.js) with Google sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS). No Clerk. |
+| Auth | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS) | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS). No Clerk. |
 | AI | Google Gemini (`google-genai`) | Claude API, bring-your-own-key for now |
 | Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), sources in Stacks, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |
