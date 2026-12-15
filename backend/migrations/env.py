@@ -6,6 +6,8 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, pool
 from sqlmodel import SQLModel
 
+from app.db.migration_filters import include_object
+
 # Imported for their side effect: registering the tables on SQLModel.metadata
 # so autogenerate can see them.
 from app.db.models import File, User, Workspace  # noqa: F401
@@ -35,6 +37,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -45,7 +48,13 @@ def run_migrations_online() -> None:
     connectable = create_engine(database_url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        # include_object keeps autogenerate away from Better Auth's auth_*
+        # tables: migrations create them, but they have no SQLModel models.
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            include_object=include_object,
+        )
         with context.begin_transaction():
             context.run_migrations()
 

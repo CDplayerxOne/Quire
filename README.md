@@ -32,7 +32,7 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 |---|---|---|
 | Frontend | Next.js 16, React 19, Tailwind v4, TanStack Query | Same, styled with the Quire design system |
 | Backend | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 (kept) |
-| Auth | Better Auth in Next.js with Google sign-in; the backend still checks Clerk tokens | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed tokens |
+| Auth | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs |
 | AI | Google Gemini | Claude API, bring your own key |
 
 ## Current implementation (RE:ZERO)
@@ -42,7 +42,7 @@ These pieces exist today in the backend. Some will carry over into Stacks. The R
 - **File uploads:** the client uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
 - **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.
 - **Streaming:** responses stream over server-sent events.
-- **Users:** a Clerk webhook copies new users into the database. (This goes away when Clerk is replaced.)
+- **Users:** the backend creates a user row on the first request that carries a valid Better Auth token (`GET /me` returns it).
 
 ## Running the current code
 
@@ -54,7 +54,6 @@ Install the following before starting the application:
 - Node.js 20 or newer and npm
 - PostgreSQL with the `pgvector` extension
 - An AWS S3 bucket
-- A Clerk application (backend only, until the backend verifies Better Auth tokens)
 - A Google OAuth client for sign-in (see [frontend/README.md](frontend/README.md#sign-in-better-auth))
 - A Google Gemini API key
 
@@ -135,8 +134,7 @@ Create [backend/.env](backend/.env) with your local database and service credent
 
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
-CLERK_SECRET_KEY=sk_test_...
-CLERK_SIGNING_SECRET=whsec_...
+BETTER_AUTH_URL=http://localhost:3000
 GENAI_API_KEY=...
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
@@ -209,4 +207,4 @@ Open [http://localhost:3000](http://localhost:3000). The backend API and interac
 
 If the backend cannot connect to PostgreSQL, verify that PostgreSQL is running, the `rezero` database exists, the `DATABASE_URL` in [backend/.env](backend/.env) is correct, and the `vector` extension is enabled.
 
-If authentication or file uploads fail, verify the Clerk, Gemini, and S3 values in [backend/.env](backend/.env) and the sign-in values in [frontend/.env.local](frontend/.env.local).
+If authentication or file uploads fail, verify the `BETTER_AUTH_URL`, Gemini, and S3 values in [backend/.env](backend/.env) and the sign-in values in [frontend/.env.local](frontend/.env.local).
