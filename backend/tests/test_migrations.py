@@ -19,7 +19,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 # Tables whose models and migrations must match exactly. Older RE:ZERO tables
 # have known drift that isn't fixed yet; add a table here when a change makes
 # it match (or creates it).
-CHECKED_TABLES = {"user"}
+CHECKED_TABLES = {"user", "user_api_key"}
 
 
 def test_one_migration_head() -> None:
