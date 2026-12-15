@@ -32,3 +32,16 @@ def db_engine() -> Iterator[Engine]:
     from app.db.database import engine
 
     yield engine
+
+
+@pytest.fixture(autouse=True)
+def no_claude_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the developer's own Claude credentials out of every test.
+
+    Requests must carry the user's saved key, never one from the environment,
+    and an unreachable base URL means a request that escapes the fakes fails
+    instead of reaching the real API.
+    """
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://claude.invalid")

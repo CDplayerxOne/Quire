@@ -11,4 +11,5 @@ cryptography>=46
 boto3
 pymupdf
 google-genai
+anthropic==2.21.0
 pgvector
