@@ -136,13 +136,14 @@ Create [backend/.env](backend/.env) with your local database and service credent
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
 BETTER_AUTH_URL=http://localhost:3000
 GENAI_API_KEY=...
+API_KEY_ENCRYPTION_KEYS=...
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=us-east-1
 BUCKET_NAME=your-s3-bucket
 ```
 
-Update `DATABASE_URL` and the service credentials for your environment. The AWS variables use the standard names recognized by boto3.
+Update `DATABASE_URL` and the service credentials for your environment. The AWS variables use the standard names recognized by boto3. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; generate one with the command in [backend/README.md](backend/README.md#claude-api-keys).
 
 Apply the existing database migrations:
 
