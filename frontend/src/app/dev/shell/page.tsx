@@ -33,7 +33,7 @@ export default function ShellPreviewPage() {
         <Rail
           active="docs"
           docsHref={PREVIEW_HREF}
-          vaultHref={PREVIEW_HREF}
+          stacksHref={PREVIEW_HREF}
           account={<AccountButton name="Preview user" />}
         />
       }

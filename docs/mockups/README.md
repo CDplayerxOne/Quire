@@ -13,7 +13,7 @@ These are the reference screens for Quire's v1 UI, in the "black, white and one 
 | `01-doc-read-mode.dc.html` | Doc, read mode | Rail, top bar, section markers, reading column, citation popover, an address-split widget |
 | `02-lens-and-thread.dc.html` | Lens on + thread | Source underlines, stale section, thread count, an open Ask thread, orphaned threads |
 | `03-compose-diff.dc.html` | Compose | Proposed text edit and new widget as diffs; the Compose panel with Pin session |
-| `04-vault.dc.html` | Vault | Source table with statuses; GitHub repo set to **Source** vs **Link only** |
+| `04-stacks.dc.html` | Stacks | Source table with statuses; GitHub repo set to **Source** vs **Link only** |
 | `05-new-doc.dc.html` | New doc | "What should this doc be?", source picker, preview of streaming build |
 | `06-phone-light.dc.html` | Phone, light theme | Read-only doc, reading progress, Contents / Lens / Ask bar |
 
