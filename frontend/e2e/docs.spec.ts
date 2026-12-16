@@ -63,6 +63,11 @@ test.describe("Doc", () => {
     const title = page.getByRole("heading", { level: 1, name: "Preview doc" });
     await expect(title).toHaveCSS("font-size", phone ? "34px" : "48px");
     await expect(title).toHaveCSS("font-weight", "600");
+    await expect(title).toHaveCSS("font-stretch", "85%");
+    // The block's "#" heading moves down to an h2: the title stays the only h1.
+    const section = page.getByRole("heading", { level: 2, name: "First section" });
+    await expect(section).toHaveCSS("font-size", phone ? "22px" : "26px");
+    await expect(section).toHaveCSS("font-stretch", "88%");
     const paragraph = page.getByText(/A paragraph long enough/);
     await expect(paragraph).toHaveCSS("font-size", phone ? "16.5px" : "17.5px");
     expect((await box(page, page.getByRole("article"))).width).toBeLessThanOrEqual(680);
@@ -106,7 +111,9 @@ test.describe("Doc", () => {
     expect(patches[0]).toMatchObject({ revision: 3, title: "Preview doc" });
     const blocks = (patches[0] as { blocks: { id: string; markdown?: string }[] }).blocks;
     expect(blocks.map((b) => b.id)).toEqual(["b1", "b2"]);
-    expect(blocks[0].markdown).toMatch(/ Edited\.$/);
+    expect(blocks[0]).toEqual({ ...DOC.blocks[0], markdown: `${DOC.blocks[0].markdown} Edited.` });
+    // Blocks that can't be edited yet go back exactly as they came.
+    expect(blocks[1]).toEqual(DOC.blocks[1]);
   });
 
   for (const [theme, accent] of [
