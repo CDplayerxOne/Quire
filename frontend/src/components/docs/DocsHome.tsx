@@ -11,10 +11,8 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 
 import {
-  createDoc,
   createWorkspace,
   docHref,
-  docKey,
   docsHref,
   docsKey,
   listDocs,
@@ -22,6 +20,7 @@ import {
   workspacesKey,
   type Workspace,
 } from "./docs-api";
+import { NewDocError, useNewDoc } from "./new-doc";
 import { SignInAgain } from "./SignInAgain";
 import { WorkspaceFrame } from "./WorkspaceFrame";
 
@@ -30,8 +29,6 @@ export interface DocsHomeProps {
   workspaceId?: string;
   accountName?: string;
 }
-
-const BLANK_DOC = { title: "Untitled doc", blocks: [{ type: "text" as const, markdown: "" }] };
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -106,20 +103,11 @@ function WorkspaceDocs({
   current: Workspace;
   accountName?: string;
 }) {
-  const router = useRouter();
-  const queryClient = useQueryClient();
   const docs = useQuery({
     queryKey: docsKey(current.id),
     queryFn: ({ signal }) => listDocs(current.id, signal),
   });
-  const newDoc = useMutation({
-    mutationFn: () => createDoc(current.id, BLANK_DOC),
-    onSuccess: (doc) => {
-      queryClient.setQueryData(docKey(doc.id), doc);
-      void queryClient.invalidateQueries({ queryKey: docsKey(current.id) });
-      router.push(`${docHref(doc.id)}?edit=1`);
-    },
-  });
+  const newDoc = useNewDoc(current.id);
 
   return (
     <WorkspaceFrame
@@ -134,17 +122,7 @@ function WorkspaceDocs({
         <h1 className="text-[34px] leading-[1.05] font-semibold tracking-[-0.02em] text-fg sm:text-5xl">
           Docs
         </h1>
-        {newDoc.isError && (
-          <p role="alert" className="text-body">
-            {isSessionEnded(newDoc.error) ? (
-              <>
-                Your session ended. <SignInAgain next={docsHref(current.id)} />.
-              </>
-            ) : (
-              "Couldn't create a doc. Check your connection and try again."
-            )}
-          </p>
-        )}
+        {newDoc.isError && <NewDocError error={newDoc.error} next={docsHref(current.id)} />}
         {docs.isPending ? (
           <p className="text-sm text-muted">Loading docs…</p>
         ) : docs.isError ? (

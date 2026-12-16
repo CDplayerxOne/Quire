@@ -29,12 +29,12 @@ describe("Button", () => {
   it("renders its child as a link with asChild", () => {
     render(
       <Button asChild variant="secondary">
-        <a href="/docs">Open docs</a>
+        <a href="/example">Open example</a>
       </Button>,
     );
-    expect(screen.getByRole("link", { name: "Open docs" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open example" })).toHaveAttribute(
       "href",
-      "/docs",
+      "/example",
     );
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
