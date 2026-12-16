@@ -87,7 +87,13 @@ export function ApiKeySettings() {
     const target = pendingFocus.current;
     if (!target) return;
     pendingFocus.current = null;
-    targets[target].current?.focus();
+    const element = targets[target].current;
+    if (!element) return;
+    // Field errors are read as the field's description when focus moves to it
+    // (they aren't live regions). If Enter left focus on the field, focusing it
+    // again does nothing, so blur it first to make the move a real one.
+    if (element === document.activeElement) element.blur();
+    element.focus();
   });
 
   const status = useQuery({

@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { server } from "@/test/msw";
 import { renderWithQuery } from "@/test/render";
@@ -101,6 +101,27 @@ describe("ApiKeySettings", () => {
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toHaveFocus();
     expect(screen.getByRole("button", { name: "Save key" })).toBeEnabled();
+  });
+
+  it("reads Claude's refusal when Enter sent the key, by moving focus to the field again", async () => {
+    withStatus(NO_KEY);
+    const refusal =
+      "Claude didn't accept this key. Copy it again from the Claude Console and paste it here.";
+    server.use(http.put(ENDPOINT, () => HttpResponse.json({ detail: refusal }, { status: 422 })));
+    const user = userEvent.setup();
+    renderWithQuery(<ApiKeySettings />);
+    const field = await screen.findByLabelText("Claude API key");
+    await user.type(field, KEY);
+    // Field errors aren't live regions (DESIGN.md, Text fields): the focus move reads them.
+    // Enter leaves focus on the field, so focusing it again must be a real move.
+    const focused = vi.fn();
+    field.addEventListener("focus", focused);
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(field).toHaveAccessibleDescription(refusal));
+    await waitFor(() => expect(focused).toHaveBeenCalledTimes(1));
+    expect(field).toHaveFocus();
   });
 
   it("shows a 503 under the button without marking the field, and focuses the button", async () => {
