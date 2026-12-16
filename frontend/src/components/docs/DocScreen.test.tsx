@@ -417,6 +417,41 @@ describe("DocScreen, editing", () => {
     expect(saved.defaultPrevented).toBe(false);
   });
 
+  it("sends one save, not two, when Edit or Ctrl+S is pressed while saving", async () => {
+    const bodies: Patch[] = [];
+    let revision = DOC.revision;
+    let release!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch(`*/api/backend/docs/${DOC_ID}`, async ({ request }) => {
+        const body = (await request.json()) as Patch;
+        bodies.push(body);
+        await answered;
+        // Like the API: a save from a revision that has moved on is a conflict.
+        if (body.revision !== revision) {
+          return HttpResponse.json({ detail: "This doc changed." }, { status: 409 });
+        }
+        revision += 1;
+        return HttpResponse.json({ ...DOC, ...body, revision });
+      }),
+    );
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(screen.getByRole("status")).toHaveTextContent("Saving…");
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.keyDown(firstBlock(), { key: "s", ctrlKey: true });
+    release();
+
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved"));
+    expect(bodies).toHaveLength(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("can still edit and save when the workspaces don't load", async () => {
     serve();
     server.use(http.get("*/api/backend/workspaces", () => HttpResponse.error()));

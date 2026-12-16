@@ -177,6 +177,9 @@ function LoadedDoc({
 
   /** Saves the edits; `then` runs only if the save succeeds. */
   function saveDraft(then?: () => void) {
+    // One save at a time: a second would carry the same revision and be refused
+    // as a conflict once the first lands.
+    if (save.isPending) return;
     if (!draft.title.trim()) {
       setTitleError("Give the doc a title.");
       titleRef.current?.focus();
@@ -187,6 +190,8 @@ function LoadedDoc({
   }
 
   function toggleEdit() {
+    // While a save runs, Edit waits for it: pressing it again sends nothing.
+    if (save.isPending) return;
     if (!editing) startEdit();
     else if (dirty) saveDraft(stopEdit);
     else stopEdit();
@@ -204,7 +209,7 @@ function LoadedDoc({
 
   // Ctrl+S and Cmd+S save while editing, instead of saving the web page.
   const onSaveKey = useEffectEvent(() => {
-    if (dirty && !save.isPending) saveDraft();
+    if (dirty) saveDraft();
   });
   useEffect(() => {
     if (!editing) return;
