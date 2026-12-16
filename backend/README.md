@@ -156,6 +156,28 @@ A doc holds up to 1,000 blocks with unique ids, and a title of 1 to 200 characte
 
 Only a workspace's owner can see or change it and its docs, checked in one place (`app/services/workspace_access.py`) because roles and sharing are still open (SPEC §10). A workspace or doc that isn't yours answers `404`, the same as one that doesn't exist, so ids can't be probed. The older RE:ZERO routes answer `403` instead. Deleting a workspace deletes its docs.
 
+## Anchors
+
+Threads, citations and diffs will point at a range of text inside one text block (SPEC [§2](../docs/SPEC.md#blocks), [§10](../docs/SPEC.md#10-decisions-and-open-questions)). Nothing stores or serves anchors yet: `app/schemas/anchors.py` defines the shape and `app/services/anchors.py` makes them and finds them again. There's no table or endpoint.
+
+A `TextAnchor` is:
+
+| Field | Holds |
+|---|---|
+| `block_id` | The text block's id, which never changes while the block exists |
+| `start`, `end` | Where the quote starts and ends in the block's markdown source, counted in Unicode code points (Python `str` indexes, not UTF-16 units or bytes). `end - start` is the quote's length |
+| `quote` | The anchored text: 1 to 5,000 characters, not only whitespace |
+| `prefix`, `suffix` | Up to 32 characters before and after the quote, to tell repeats apart (shorter at the block's edges) |
+
+`anchor_at(block_id, markdown, start, end)` makes one, and raises `AnchorRangeError` for an empty, whitespace-only, too long or out-of-range selection. After the block changes, `reanchor(anchor, markdown)` finds it again:
+
+1. If the quote is still at `start`–`end`, it stays there.
+2. Otherwise every exact occurrence of the quote is a candidate, overlapping ones included.
+3. The candidate whose surrounding text matches the stored prefix (read backwards) and suffix (read forwards) for the most characters wins; on a tie, the one nearest the old `start`, then the earliest.
+4. The result has the new offsets and fresh `prefix` and `suffix`.
+
+There's no fuzzy matching: if the quote itself was edited or deleted, `reanchor` returns `None` and whatever owns the anchor (a thread, later) is orphaned (SPEC [§3](../docs/SPEC.md#ask-margin-threads-the-ai-that-explains)). `reanchor_in_blocks(anchor, blocks)` also returns `None` when the block is gone or isn't a text block. The cases in `tests/fixtures/anchors/cases.json` pin this behaviour; a TypeScript port in the browser must pass them too, converting its UTF-16 offsets to code points.
+
 ## Migrations
 
 To create a new migration after changing a model:
