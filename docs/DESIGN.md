@@ -58,7 +58,7 @@ Rows marked **proposed** were added with the first token implementation and are 
 | `--q-accent-tint` | `#DDE1FF` | proposed (text on it: 16.29:1, body 11.74:1) |
 | `--q-accent-surface` | `#EEF0FF` | proposed (text on it: 18.54:1, accent 5.03:1) |
 
-The light theme has only been designed for the phone reading screen. Light status colours are not chosen yet: choose and contrast-check them before use, then add them here. Until then the dark status colours apply in light too, so don't use status colours in the light theme.
+The light theme has only been designed for the phone reading screen. Light status colours are chosen one at a time, as screens need them, and listed under [Status colours (light)](#status-colours-light). Until a status has a light row there, don't use it in the light theme: the dark colour would apply and fail contrast on white.
 
 ### Status colours (dark)
 
@@ -70,6 +70,14 @@ Status colours appear **only** in Lens, in diffs and in source statuses in Stack
 | Inserted (diff) | `#7EE2A8` | `#0F2A1C` | `#1F4D33` |
 | Deleted (diff) | `#FF8A8A` | `#2E1414` | `#B85A5A` (strike-through) |
 | Destructive action | `#FF8A8A` | none | `#3A1F1F` |
+
+### Status colours (light)
+
+Only the statuses listed here have a light colour. Contrast is against `--q-ground` (#FFFFFF) and `--q-surface-3` (#F5F5F5, a button's hover).
+
+| Meaning | Text | Surface | Line | Status |
+|---|---|---|---|---|
+| Destructive action | `#B42318` | none | `#F2CFCF` | proposed (6.57:1; 6.03:1 on surface-3) |
 
 ## Accent
 
