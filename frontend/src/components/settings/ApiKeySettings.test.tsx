@@ -39,6 +39,8 @@ describe("ApiKeySettings", () => {
     expect(field).toHaveAttribute("autocomplete", "off");
     expect(field).toHaveAttribute("spellcheck", "false");
     expect(field).toBeRequired();
+    // Unnamed, so even a submit before the page's script runs can't put the key in a URL.
+    expect(field).not.toHaveAttribute("name");
     const save = screen.getByRole("button", { name: "Save key" });
     expect(save).toHaveClass("h-11");
     expect(screen.queryByText(/Key ending in/)).not.toBeInTheDocument();

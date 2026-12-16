@@ -89,9 +89,9 @@ export function ApiKeySettings() {
     pendingFocus.current = null;
     const element = targets[target].current;
     if (!element) return;
-    // Field errors are read as the field's description when focus moves to it
-    // (they aren't live regions). If Enter left focus on the field, focusing it
-    // again does nothing, so blur it first to make the move a real one.
+    // A field error is read as the field's description when focus moves to the
+    // field. If Enter left focus there, focusing it again does nothing, so blur
+    // it first to make the move a real one.
     if (element === document.activeElement) element.blur();
     element.focus();
   });
@@ -152,7 +152,7 @@ export function ApiKeySettings() {
     body = (
       <>
         {data.saved && (
-          <div className="flex flex-col gap-1 rounded-lg border border-line bg-surface-1 px-4 py-3">
+          <div className="flex flex-col gap-1 rounded-[10px] border border-line bg-surface-1 px-4 py-3">
             <p className="text-sm font-medium text-fg">
               {data.last_four ? `Key ending in ${data.last_four}` : "A key is saved"}
             </p>
@@ -170,7 +170,6 @@ export function ApiKeySettings() {
             <TextField
               ref={field}
               label="Claude API key"
-              name="api_key"
               type="password"
               autoComplete="off"
               autoCapitalize="none"
@@ -290,7 +289,7 @@ export function ApiKeySettings() {
   return (
     <section className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <h2 className="text-xl font-semibold text-fg">
+        <h2 className="text-xl font-semibold tracking-[-0.01em] text-fg font-stretch-88%">
           Claude API key
         </h2>
         <p className="text-sm text-body">
