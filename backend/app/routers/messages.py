@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlmodel import desc, select
@@ -9,7 +9,10 @@ from sqlmodel import desc, select
 from ..auth import get_current_user_id
 from ..db.database import SessionDep
 from ..db.models import Chat, Message, Workspace
-from ..services.RAG import handle_prompt
+from ..services import api_keys
+from ..services.api_keys import KeyBox, KeyNotSavedError, UndecryptableKeyError, get_key_box
+from ..services.claude import ClaudeClientFactory, get_claude_client_factory
+from ..services.RAG import reply_events
 
 router = APIRouter(tags=["messages"])
 
@@ -94,52 +97,65 @@ def get_messages(
     }
 
 
+NO_KEY_DETAIL = "Add your Claude API key in settings to use AI."
+
+
 class MessageRequest(BaseModel):
-    chat_id: str
+    chat_id: UUID
     prompt: str
     role: str = "user"
     context: bool = True
-    workspace_id: str
+    workspace_id: UUID
 
 
 @router.post("/messages", response_class=StreamingResponse)
-async def handle_message(
+def handle_message(
     session: SessionDep,
     user_id: Annotated[int, Depends(get_current_user_id)],
     message_request: MessageRequest,
-):
-    """
-    Handle a prompt for a specific chat session and return the response as a streaming response.
+    box: Annotated[KeyBox, Depends(get_key_box)],
+    make_client: Annotated[ClaudeClientFactory, Depends(get_claude_client_factory)],
+) -> StreamingResponse:
+    """Stream Claude's reply to a prompt in one of the user's chats, as server-sent events.
 
-    Args:
-        session (SessionDep): The database session.
-        user_id (int): The ID of the current user.
-        message_request (MessageRequest): The request containing the message details.
-
-    Returns:
-        StreamingResponse: A streaming response containing the generated response text.
+    Unnamed events carry the reply's text; the stream ends with a `close` event
+    (the stored messages' ids) or an `error` event (copy for the user). The
+    user's own key is loaded before streaming starts, so a missing or
+    unreadable key is a 409, not an event.
     """
+    workspace = session.exec(
+        select(Workspace).where(
+            Workspace.public_id == message_request.workspace_id,
+            Workspace.user_id == user_id,
+        )
+    ).first()
+    if workspace is None or workspace.id is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    # The chat must be in that workspace: a chat id alone would let anyone who
+    # learns another user's chat id read its history through the reply.
+    chat = session.exec(
+        select(Chat).where(
+            Chat.public_id == message_request.chat_id,
+            Chat.workspace_id == workspace.id,
+        )
+    ).first()
+    if chat is None or chat.id is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+
     try:
-        workspace = session.exec(
-            select(Workspace).where(Workspace.public_id == message_request.workspace_id)
-        ).first()
-        if workspace is None or workspace.user_id != user_id:
-            raise ValueError("Invalid workspace_id or user does not have access to this workspace.")
-        chat = session.exec(select(Chat).where(Chat.public_id == message_request.chat_id)).first()
+        api_key = api_keys.load_key(session, box, user_id, api_keys.ANTHROPIC)
+    except KeyNotSavedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=NO_KEY_DETAIL) from None
+    except UndecryptableKeyError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from None
 
-        if chat is None or chat.id is None:
-            raise ValueError(f"Chat with ID {message_request.chat_id} not found.")
-
-        response_generator = handle_prompt(
-            message_request.prompt,
-            chat.id,
-            message_request.role,
-            message_request.context,
-            workspace.id,
-        )
-        return StreamingResponse(response_generator, media_type="text/event-stream")
-    except ValueError as e:
-        return StreamingResponse(
-            iter([f"event: error\ndata: Error: {str(e)}"]),
-            media_type="text/event-stream",
-        )
+    events = reply_events(
+        make_client,
+        api_key,
+        message_request.prompt,
+        chat.id,
+        message_request.role,
+        message_request.context,
+        workspace.id,
+    )
+    return StreamingResponse(events, media_type="text/event-stream")

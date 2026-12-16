@@ -33,7 +33,7 @@ AWS_REGION=us-east-1
 BUCKET_NAME=your-s3-bucket
 ```
 
-`BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; see [Claude API keys](#claude-api-keys) to generate one.
+`GENAI_API_KEY` is only used to embed uploaded files with Gemini; the API starts without it, and replies and titles come from Claude with each user's own key. `BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; see [Claude API keys](#claude-api-keys) to generate one.
 
 Run the migrations before starting the API: it never creates or changes tables itself, so a new or out-of-date database needs `alembic upgrade head` first. On Windows:
 
@@ -120,6 +120,17 @@ To rotate:
 3. Once it reports no unreadable keys, remove the old key from `API_KEY_ENCRYPTION_KEYS` and restart.
 
 Fernet doesn't bind a ciphertext to its row, so someone who can write to the database could swap two users' encrypted keys. Anyone with that access can already do more harm, so this is an accepted trade-off.
+
+## Generating with Claude
+
+Chat replies and chat titles are written by Claude with the signed-in user's saved key. Which model each uses, its `max_tokens` and its effort are set in `app/claude_models.py` (`CHAT_REPLY` on Opus, `CHAT_TITLE` on Haiku).
+
+- **`POST /messages`** loads the user's key before it starts streaming. No saved key is `409` ("Add your Claude API key in settings to use AI."); a key no encryption key can read is `409` ("Your saved key can't be read. Save it again."). The chat must be in the named workspace and the workspace must be the user's, or it's `404`. The reply then streams as server-sent events: unnamed events carry text (one `data:` line per line of text), and the stream ends with `event: close` (the stored messages' ids) or `event: error`, whose data is fixed copy for the user, such as "Claude is busy right now. Try again in a moment." The prompt and reply are stored only when the reply completes.
+- **Chat titles:** `POST /chats/{workspace_id}` with a `prompt` asks Claude for a title in the background. Without a saved key, or if Claude declines or fails, the chat keeps its name.
+- **Refusals and fallbacks:** replies opt into the API's server-side fallbacks (beta `server-side-fallback-2026-07-01`, `fallbacks: "default"`). When a safety classifier declines a request, the API re-runs it in the same call on the model Anthropic recommends for that kind of refusal, and that re-run is billed to the user's key at that model's rates. If every model declines, the stream ends with "Claude declined to answer this. Try rewording it." Titles don't use fallbacks; a declined title just keeps the chat's name.
+- Logs record the error type and Claude's request id, never the key, the prompt or the API's error message.
+
+Retrieval still embeds the query with Gemini (`app/services/embeddings.py`, the only module that imports `google-genai`), and only when the workspace has chunks.
 
 ## Docs API
 

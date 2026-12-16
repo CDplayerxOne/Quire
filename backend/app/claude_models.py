@@ -6,6 +6,9 @@ suffix.
 """
 
 from dataclasses import dataclass
+from typing import Literal
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 OPUS = "claude-opus-5-5"
 SONNET = "claude-sonnet-5-5"
@@ -14,12 +17,25 @@ HAIKU = "claude-haiku-5-5"
 
 @dataclass(frozen=True)
 class ModelSettings:
-    """Which model a feature calls, and how much it may write per request."""
+    """Which model a feature calls, how much it may write and how hard it thinks.
+
+    max_tokens covers the model's thinking as well as the reply. Effort is the
+    only control for thinking on the current models (thinking is always on), so
+    it is set explicitly rather than left to each model's default.
+    """
 
     model: str
     max_tokens: int
+    effort: Effort = "medium"
 
 
-# Per-feature settings (chat replies, chat titles, Compose, Ask) are added here
-# as each feature moves to Claude, for example
-# CHAT_REPLY = ModelSettings(model=OPUS, max_tokens=...).
+# Per-feature settings. Compose and Ask are added here as they move to Claude.
+
+# Streamed chat replies: streaming leaves room for a long answer without
+# hitting request timeouts.
+CHAT_REPLY = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
+
+# A short chat title, written in the background when a chat starts. Haiku is
+# enough for a few words and costs users less (decided Dec 15). Haiku has no
+# server-side fallbacks, which titles never use.
+CHAT_TITLE = ModelSettings(model=HAIKU, max_tokens=2048, effort="low")

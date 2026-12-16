@@ -8,6 +8,8 @@ from sqlmodel import desc, select
 from ..auth import get_current_user_id
 from ..db.database import SessionDep
 from ..db.models import Chat, Workspace
+from ..services.api_keys import KeyBox, get_key_box_if_configured
+from ..services.claude import ClaudeClientFactory, get_claude_client_factory
 from ..services.RAG import generate_chat_title
 
 router = APIRouter(tags=["chats"])
@@ -51,6 +53,8 @@ async def create_chat(
     session: SessionDep,
     user_id: Annotated[int, Depends(get_current_user_id)],
     background_tasks: BackgroundTasks,
+    box: Annotated[KeyBox | None, Depends(get_key_box_if_configured)],
+    make_client: Annotated[ClaudeClientFactory, Depends(get_claude_client_factory)],
 ):
     workspace = session.exec(
         select(Workspace).where(
@@ -71,7 +75,10 @@ async def create_chat(
         raise HTTPException(status_code=500, detail="Failed to create chat")
 
     if chat_data.prompt:
-        background_tasks.add_task(generate_chat_title, chat_data.prompt, chat.id)
+        # Titled with the user's own key, if they saved one; otherwise the name stays.
+        background_tasks.add_task(
+            generate_chat_title, chat.id, user_id, chat_data.prompt, box, make_client
+        )
 
     return {
         "chat_id": str(chat.public_id),

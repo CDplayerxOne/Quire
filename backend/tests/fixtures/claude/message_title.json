@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "request-id": "req_fixture_message_title"
+  },
+  "body": {
+    "id": "msg_fixture_message_title",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-haiku-5-5",
+    "content": [
+      {"type": "thinking", "thinking": "", "signature": "EqQBCkYIBhgCKkBfixturesignatureonly"},
+      {"type": "text", "text": "Stacks and margin questions"}
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 31,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 18,
+      "service_tier": "standard"
+    }
+  }
+}
