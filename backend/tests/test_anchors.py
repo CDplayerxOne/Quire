@@ -121,6 +121,11 @@ def test_text_anchor_refuses_mismatched_length_extra_fields_and_nul() -> None:
         {**good, "prefix": "x" * (CONTEXT_LENGTH + 1)},
         {**good, "suffix": "x" * (CONTEXT_LENGTH + 1)},
         {**good, "orphaned": True},
+        # Offsets must be JSON integers, not strings, floats or booleans that
+        # happen to convert.
+        {**good, "start": "4"},
+        {**good, "end": 7.0},
+        {**good, "start": True, "end": 4, "quote": "cat"},
     ]
     for fields in bad:
         with pytest.raises(ValidationError):

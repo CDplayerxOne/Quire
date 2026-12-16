@@ -13,7 +13,7 @@ Python indexes `str`. Browsers count UTF-16 units, so they must convert.
 import uuid
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.schemas.docs import Text
 
@@ -25,8 +25,9 @@ class TextAnchor(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     block_id: uuid.UUID
-    start: int = Field(ge=0)
-    end: int
+    # Strict, so "4", 4.0 and true aren't quietly read as offsets.
+    start: StrictInt = Field(ge=0)
+    end: StrictInt
     quote: Text = Field(min_length=1, max_length=MAX_QUOTE)
     prefix: Text = Field(default="", max_length=CONTEXT_LENGTH)
     suffix: Text = Field(default="", max_length=CONTEXT_LENGTH)
