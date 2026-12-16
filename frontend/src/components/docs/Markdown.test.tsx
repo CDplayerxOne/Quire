@@ -60,6 +60,21 @@ describe("Markdown", () => {
     expect(container.innerHTML).not.toContain("onerror");
   });
 
+  it("shows only https images, fitted to the column, and keeps other images' alt text", () => {
+    render(
+      <Markdown>
+        {"![Chart](https://example.com/c.png)\n\n![Pixel](http://example.com/p.png)\n\n![Local](/api/backend/me)"}
+      </Markdown>,
+    );
+    const images = screen.getAllByRole("img");
+    expect(images).toHaveLength(1);
+    expect(images[0]).toHaveAttribute("src", "https://example.com/c.png");
+    expect(images[0]).toHaveAccessibleName("Chart");
+    expect(images[0]).toHaveClass("max-w-full");
+    expect(screen.getByText("Pixel")).toBeInTheDocument();
+    expect(screen.getByText("Local")).toBeInTheDocument();
+  });
+
   it("drops javascript: links", () => {
     render(<Markdown>{"[click](javascript:alert(1)) and [ok](/docs)"}</Markdown>);
     const links = screen.queryAllByRole("link");

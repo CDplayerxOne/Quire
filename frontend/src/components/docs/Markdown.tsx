@@ -6,8 +6,9 @@ import { cn } from "@/lib/utils";
 
 /*
  * A text block's markdown in the reading column (DESIGN.md, Typography).
- * Raw HTML is never rendered (`skipHtml`), and react-markdown's default URL
- * transform empties javascript: and other unsafe link targets.
+ * Raw HTML is never rendered (`skipHtml`), react-markdown's default URL
+ * transform empties javascript: and other unsafe link targets, and images
+ * show only from https URLs.
  */
 
 type Level = 2 | 3 | 4 | 5 | 6;
@@ -43,6 +44,18 @@ function Anchor({ href, children }: ComponentProps<"a">) {
   );
 }
 
+function Image({ src, alt }: ComponentProps<"img">) {
+  // Like image blocks, only https images: no tracking pixels over http, and no
+  // relative URLs that would call Quire's own routes with the reader's cookies.
+  if (typeof src !== "string" || !src.startsWith("https://")) {
+    return alt ? <span>{alt}</span> : null;
+  }
+  // An image in a block's markdown can come from any host, which next/image
+  // would need listed.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={alt ?? ""} className="h-auto max-w-full rounded-xl" />;
+}
+
 const components: Components = {
   h1: heading(2),
   h2: heading(3),
@@ -52,6 +65,7 @@ const components: Components = {
   h6: heading(6),
   p: ({ children }) => <p className="my-4 first:mt-0 last:mb-0">{children}</p>,
   a: ({ href, children }) => <Anchor href={href}>{children}</Anchor>,
+  img: ({ src, alt }) => <Image src={src} alt={alt} />,
   ul: ({ children }) => <ul className="my-4 list-disc pl-6">{children}</ul>,
   ol: ({ children }) => <ol className="my-4 list-decimal pl-6">{children}</ol>,
   li: ({ children }) => <li className="my-1 pl-1">{children}</li>,
