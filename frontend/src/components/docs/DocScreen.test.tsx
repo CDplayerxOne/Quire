@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { useRouter } from "next/navigation";
@@ -10,7 +10,10 @@ import { renderWithQuery } from "@/test/render";
 import { DocScreen } from "./DocScreen";
 import type { Doc } from "./docs-api";
 
-vi.mock("next/navigation", () => ({ useRouter: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(),
+  usePathname: () => "/docs/d1",
+}));
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -135,5 +138,289 @@ describe("DocScreen, reading", () => {
     await screen.findByRole("heading", { level: 1 });
     await userEvent.click(screen.getByRole("button", { name: "New doc" }));
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/docs/new1?edit=1"));
+  });
+});
+
+type Patch = { title: string; blocks: unknown[]; revision: number };
+
+/** Answers PATCH with the edits applied and the revision bumped; records each body. */
+function servePatch(respond?: (body: Patch) => Response | undefined) {
+  const bodies: Patch[] = [];
+  let revision = DOC.revision;
+  server.use(
+    http.patch(`*/api/backend/docs/${DOC_ID}`, async ({ request }) => {
+      const body = (await request.json()) as Patch;
+      bodies.push(body);
+      const custom = respond?.(body);
+      if (custom) return custom;
+      revision += 1;
+      return HttpResponse.json({ ...DOC, title: body.title, blocks: body.blocks, revision });
+    }),
+  );
+  return bodies;
+}
+
+async function startEditing() {
+  serve();
+  renderDoc();
+  await screen.findByRole("heading", { level: 1 });
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+}
+
+const firstBlock = () => screen.getByRole("textbox", { name: "Text block 1" });
+const saveButton = () => screen.getByRole("button", { name: "Save" });
+
+describe("DocScreen, editing", () => {
+  it("turns on editing with a field for the title and one per text block", async () => {
+    await startEditing();
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Virtual memory");
+    expect(firstBlock()).toHaveValue("# Paging\n\nPages map to *frames*.");
+    expect(screen.getByRole("textbox", { name: "Text block 2" })).toHaveValue(
+      "## The TLB\n\nA small cache.",
+    );
+    // Images and widgets stay as they read.
+    expect(screen.getByRole("img", { name: "A TLB lookup" })).toBeInTheDocument();
+    expect(screen.getByText("This widget can't be shown yet.")).toBeInTheDocument();
+  });
+
+  it("starts with Edit off", async () => {
+    serve();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("saves with the revision it loaded, keeping block ids, order and other blocks", async () => {
+    const bodies = servePatch();
+    await startEditing();
+    await userEvent.clear(firstBlock());
+    await userEvent.type(firstBlock(), "Changed");
+    await userEvent.click(saveButton());
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({
+      title: "Virtual memory",
+      revision: 3,
+      blocks: [
+        { id: "b1", type: "text", markdown: "Changed" },
+        { id: "b2", type: "image", src: "https://example.com/tlb.png", alt: "A TLB lookup" },
+        { id: "b3", type: "widget", widget: "address-split", props: { bits: 32 } },
+        { id: "b4", type: "text", markdown: "## The TLB\n\nA small cache." },
+      ],
+    });
+  });
+
+  it("uses the new revision for the next save", async () => {
+    const bodies = servePatch();
+    await startEditing();
+    await userEvent.type(firstBlock(), " one");
+    await userEvent.click(saveButton());
+    await screen.findByText("Saved");
+    await userEvent.type(firstBlock(), " two");
+    await userEvent.click(saveButton());
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies.map((b) => b.revision)).toEqual([3, 4]);
+  });
+
+  it("enables Save only after a change, then says Unsaved changes and Saved", async () => {
+    servePatch();
+    await startEditing();
+    const status = screen.getByRole("status");
+    expect(saveButton()).toBeDisabled();
+    expect(status).toHaveTextContent("");
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "!");
+    expect(saveButton()).toBeEnabled();
+    expect(status).toHaveTextContent("Unsaved changes");
+
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(status).toHaveTextContent("Saved"));
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByRole("banner")).toHaveTextContent("Virtual memory!");
+  });
+
+  it.each([
+    ["Ctrl+S", { ctrlKey: true }],
+    ["Cmd+S", { metaKey: true }],
+  ])("saves with %s", async (_name, modifier) => {
+    const bodies = servePatch();
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+    const event = fireEvent.keyDown(firstBlock(), { key: "s", ...modifier });
+    // fireEvent returns false when the default (the browser's Save page) was prevented.
+    expect(event).toBe(false);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+  });
+
+  it("turns Edit off after saving the changes first", async () => {
+    const bodies = servePatch();
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-pressed", "false"),
+    );
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText(/Pages map to/)).toHaveTextContent("Pages map to frames.!");
+  });
+
+  it("stays in edit mode when the save on turning Edit off fails", async () => {
+    servePatch(() => HttpResponse.error());
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't save. Check your connection and try again.",
+    );
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-pressed", "true");
+    expect(firstBlock()).toHaveValue("# Paging\n\nPages map to *frames*.!");
+  });
+
+  it("keeps the edits on a conflict and offers to reload the doc", async () => {
+    servePatch(() =>
+      HttpResponse.json(
+        {
+          detail:
+            "This doc changed since you opened it. Reload to see the latest version.",
+        },
+        { status: 409 },
+      ),
+    );
+    await startEditing();
+    await userEvent.type(firstBlock(), " mine");
+    await userEvent.click(saveButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "This doc changed since you opened it. Reload to see the latest version.",
+    );
+    expect(alert).toHaveTextContent("Reloading replaces your unsaved changes.");
+    expect(firstBlock()).toHaveValue("# Paging\n\nPages map to *frames*. mine");
+
+    server.use(
+      http.get(`*/api/backend/docs/${DOC_ID}`, () =>
+        HttpResponse.json({
+          ...DOC,
+          revision: 5,
+          blocks: [{ id: "b1", type: "text", markdown: "Theirs" }, ...DOC.blocks.slice(1)],
+        }),
+      ),
+    );
+    const bodies = servePatch();
+    await userEvent.click(within(alert).getByRole("button", { name: "Reload doc" }));
+    await waitFor(() => expect(firstBlock()).toHaveValue("Theirs"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].revision).toBe(5);
+  });
+
+  it("keeps the edits and says so when Reload doc fails", async () => {
+    servePatch(() =>
+      HttpResponse.json({ detail: "This doc changed since you opened it." }, { status: 409 }),
+    );
+    await startEditing();
+    await userEvent.type(firstBlock(), " mine");
+    await userEvent.click(saveButton());
+    const alert = await screen.findByRole("alert");
+
+    server.use(http.get(`*/api/backend/docs/${DOC_ID}`, () => HttpResponse.error()));
+    await userEvent.click(within(alert).getByRole("button", { name: "Reload doc" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn't reload the doc. Try again."),
+    );
+    expect(firstBlock()).toHaveValue("# Paging\n\nPages map to *frames*. mine");
+  });
+
+  it("asks a signed-out person to sign in again to save", async () => {
+    servePatch(() => HttpResponse.json({ detail: "Your session ended." }, { status: 401 }));
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(saveButton());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended. Sign in again to save.");
+    expect(within(alert).getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+      "href",
+      "/sign-in?callbackURL=%2Fdocs%2Fd1",
+    );
+    expect(firstBlock()).toHaveValue("# Paging\n\nPages map to *frames*.!");
+  });
+
+  it("explains a refused save", async () => {
+    servePatch(() => HttpResponse.json({ detail: [{ msg: "bad" }] }, { status: 422 }));
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(saveButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't save this doc. Reload it and try again.",
+    );
+  });
+
+  it("makes a blank title a field error and sends nothing", async () => {
+    const bodies = servePatch();
+    await startEditing();
+    const title = screen.getByRole("textbox", { name: "Title" });
+    await userEvent.clear(title);
+    await userEvent.type(title, "   ");
+    await userEvent.click(saveButton());
+
+    expect(title).toHaveAccessibleDescription("Give the doc a title.");
+    expect(title).toHaveAttribute("aria-invalid", "true");
+    expect(title).toHaveFocus();
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("sends the title trimmed", async () => {
+    const bodies = servePatch();
+    await startEditing();
+    const title = screen.getByRole("textbox", { name: "Title" });
+    await userEvent.clear(title);
+    await userEvent.type(title, "  Paging  ");
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].title).toBe("Paging");
+  });
+
+  it("opens in edit mode for a new doc and drops ?edit=1 from the address", async () => {
+    serve();
+    renderDoc({ startEditing: true });
+    expect(await screen.findByRole("textbox", { name: "Title" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-pressed", "true");
+    expect(replace).toHaveBeenCalledWith("/docs/d1", { scroll: false });
+  });
+
+  it("warns before leaving with unsaved changes", async () => {
+    servePatch();
+    await startEditing();
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
+    await userEvent.type(firstBlock(), "!");
+    const dirty = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+
+    await userEvent.click(saveButton());
+    await screen.findByText("Saved");
+    const saved = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(saved);
+    expect(saved.defaultPrevented).toBe(false);
+  });
+
+  it("hides Edit on phones, which are read-only", async () => {
+    serve();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveClass("max-sm:hidden");
   });
 });
