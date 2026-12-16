@@ -121,6 +121,31 @@ describe("PasswordSignUpForm", () => {
     },
   );
 
+  it("reads the message even when the field to fix submitted the form with Enter", async () => {
+    // Enter submits from the password field, so focus never leaves it. Focusing it
+    // again would do nothing, and with no live region nothing would be read.
+    signUpEmail.mockResolvedValue({
+      data: null,
+      error: { status: 400, code: "PASSWORD_TOO_SHORT" },
+    } as never);
+    render(<PasswordSignUpForm callbackURL="/" />);
+    await userEvent.type(screen.getByLabelText("Username"), "Ada_L");
+    await userEvent.type(screen.getByLabelText("Email"), "ada@example.com");
+    const password = screen.getByLabelText("Password");
+    await userEvent.type(password, "short");
+    const focused = vi.fn();
+    password.addEventListener("focus", focused);
+
+    await userEvent.keyboard("{Enter}");
+
+    await screen.findByText("Use at least 8 characters for your password.");
+    await waitFor(() => expect(focused).toHaveBeenCalled());
+    expect(password).toHaveFocus();
+    expect(password).toHaveAccessibleDescription(
+      expect.stringContaining("Use at least 8 characters for your password."),
+    );
+  });
+
   it.each([
     [{ status: 429 }, "Too many tries. Wait a minute, then try again."],
     [{ status: 500 }, "Couldn't create your account. Check your connection and try again."],

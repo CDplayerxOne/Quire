@@ -137,6 +137,28 @@ describe("PasswordSignInForm", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("reads the message even when the password was submitted with Enter", async () => {
+    // Enter submits from the password field, so focus never leaves it. Focusing it
+    // again would do nothing, and with no live region nothing would be read.
+    signInUsername.mockResolvedValue({
+      data: null,
+      error: { status: 401, code: "INVALID_USERNAME_OR_PASSWORD" },
+    } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+    await userEvent.type(screen.getByLabelText("Username or email"), "ada_l");
+    const password = screen.getByLabelText("Password");
+    await userEvent.type(password, "wrong password");
+    const focused = vi.fn();
+    password.addEventListener("focus", focused);
+
+    await userEvent.keyboard("{Enter}");
+
+    await screen.findByText(WRONG_USERNAME);
+    await waitFor(() => expect(focused).toHaveBeenCalled());
+    expect(password).toHaveFocus();
+    expect(password).toHaveAccessibleDescription(WRONG_USERNAME);
+  });
+
   it("marks both fields invalid, reads the message with them, focuses the password", async () => {
     signInUsername.mockResolvedValue({
       data: null,

@@ -126,6 +126,29 @@ test.describe("Sign in", () => {
     await expect(page.getByRole("alert").filter({ hasText: message })).toHaveCount(0);
   });
 
+  test("reads wrong details when Enter submitted from the password", async ({ page }) => {
+    await page.route("**/api/auth/sign-in/username", (route) =>
+      route.fulfill({ status: 401, json: { code: "INVALID_USERNAME_OR_PASSWORD" } }),
+    );
+
+    await page.goto("/sign-in");
+    await page.getByLabel("Username or email").fill("ada_l");
+    const password = page.getByLabel("Password");
+    await password.fill("wrong password");
+    // Enter leaves focus on the password. The form still has to move focus there
+    // again, or a screen reader reads nothing: the message isn't a live region.
+    await password.evaluate((input) => {
+      input.addEventListener("focus", () => (input.dataset.refocused = "true"));
+    });
+    await password.press("Enter");
+
+    const message = "That username or password isn't right. Check them and try again.";
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(password).toHaveAttribute("data-refocused", "true");
+    await expect(password).toBeFocused();
+    await expect(password).toHaveAccessibleDescription(message);
+  });
+
   for (const theme of ["dark", "light"] as const) {
     test(`marks wrong details with a text-coloured border in ${theme}`, async ({ page }) => {
       await page.route("**/api/auth/sign-in/username", (route) =>
