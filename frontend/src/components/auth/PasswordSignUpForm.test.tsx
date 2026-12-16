@@ -115,8 +115,15 @@ describe("PasswordSignUpForm", () => {
 
     await fillAndSubmit();
 
-    const message = (await screen.findByRole("alert")).textContent ?? "";
+    const alert = await screen.findByRole("alert");
+    const message = alert.textContent ?? "";
     const field = screen.getByLabelText(label);
+    expect(alert.querySelector("svg.lucide-circle-alert")).toHaveAttribute("aria-hidden", "true");
+    // The message sits under the field it's about.
+    expect(field.compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(
+      alert.compareDocumentPosition(screen.getByRole("button", { name: "Create account" })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toHaveAccessibleDescription(expect.stringContaining(message));
     expect(field).toHaveFocus();
@@ -131,7 +138,8 @@ describe("PasswordSignUpForm", () => {
 
     await fillAndSubmit();
 
-    await screen.findByRole("alert");
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector("svg")).toBeNull();
     expect(screen.getByRole("button", { name: "Create account" })).toHaveFocus();
   });
 

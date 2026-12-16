@@ -133,7 +133,7 @@ Use sentence case everywhere. No all-caps labels, and no eyebrow labels above he
 ## Components
 
 ### Rail
-64px wide, `--q-ground`, 1px right border in `--q-line-subtle`. The logo sits at the top (30px). **Docs** and **Stacks** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom. Active button: `--q-surface-4` background with a `--q-text` icon. Inactive: `--q-text-muted` icon.
+64px wide, `--q-ground`, 1px right border in `--q-line-subtle`. The logo sits at the top (30px). **Docs** and **Stacks** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom. Active button: `--q-surface-4` background with a `--q-text` icon. Inactive: `--q-text-muted` icon. Icons (lucide, 20px, stroke 1.6): Docs is `FileText` and Stacks is `Archive`.
 
 ### Top bar
 Always visible. Left to right: workspace switcher (name + chevron), **New doc** (outline button), the current location in muted text, then the actions for the current context (read mode: Lens, Edit toggle, Publish, Compose).
@@ -156,6 +156,13 @@ A vertical list at the left of the reading area, one row per h2. Each row has a 
 - **Secondary:** transparent, 1px `--q-line-strong` border, `--q-text-body` text.
 - **Toggle on** (e.g. Lens on): white background, black text, with `aria-pressed="true"`.
 - **Destructive:** secondary style with destructive text and border.
+
+### Text fields
+- **Default:** 44px tall, radius 8, `--q-surface-1` background, 1px `--q-line-strong` border, `--q-text` input text (16px on phones so iOS doesn't zoom, 14px from 640px up) and `--q-text-muted` placeholder. The label sits above: 14px, weight 500, `--q-text`. An optional hint sits below: 12px, `--q-text-muted`.
+- **Error:** no status colour; errors stay black and white. The border turns `--q-text` and gains a 1px inset ring in `--q-text`, so it reads as 2px without shifting the layout. The message sits straight under the input (above any hint): 13px `--q-text`, led by a 14px lucide `CircleAlert` icon that is `aria-hidden`. The input gets `aria-invalid="true"` and `aria-describedby` pointing at the message (then the hint), and the message has `role="alert"`. When one message covers several fields (a wrong username or password), every field it covers is marked invalid and the message sits under the last of them.
+- **Focus:** the usual accent focus ring (see Accessibility) shows on top of the error style.
+- A message that isn't about what was typed (a rate limit, a lost connection) is not a field error: no icon and no invalid fields. It sits under the form's button in `--q-text-body`.
+- Same rules in both themes; the tokens do the switching.
 
 ### Citations
 Superscript number, 11px, muted grey. On hover or focus it gets an accent background with black text, and opens a popover (`--q-surface-3`, radius 12) showing the source name and location, the excerpt, and an **Open in Stacks** link.
