@@ -30,7 +30,12 @@ export default async function Home() {
           )}
         </div>
         {session ? (
-          <SignOutButton />
+          <div className="flex flex-col gap-3">
+            <Link href="/settings" className={buttonVariants({ variant: "secondary", size: "lg" })}>
+              Settings
+            </Link>
+            <SignOutButton />
+          </div>
         ) : (
           <Link href="/sign-in" className={buttonVariants({ size: "lg" })}>
             Sign in
