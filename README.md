@@ -173,9 +173,10 @@ BETTER_AUTH_SECRET=<random string of at least 32 characters>
 BETTER_AUTH_URL=http://localhost:3000
 GOOGLE_CLIENT_ID=<OAuth client ID>.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=<OAuth client secret>
+API_URL=http://localhost:8000
 ```
 
-Sign-in uses Better Auth with Google. [frontend/README.md](frontend/README.md#sign-in-better-auth) explains each variable and how to set up the Google OAuth client.
+Sign-in uses Better Auth with Google. [frontend/README.md](frontend/README.md#sign-in-better-auth) explains each variable and how to set up the Google OAuth client. `API_URL` is where the Next.js server reaches the backend; the browser never calls it directly (see [Calling the API](frontend/README.md#calling-the-api)).
 
 ### Run locally
 

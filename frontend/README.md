@@ -10,7 +10,7 @@ Install Node.js 22.22 or newer (`.nvmrc` pins Node 22), then install the depende
 npm ci
 ```
 
-Create `.env.local` in this directory with the sign-in variables below. Nothing in the frontend calls the backend yet, but sign-in uses the backend's database and its migrations. See [backend/README.md](../backend/README.md) for PostgreSQL, migrations and the backend's own configuration.
+Create `.env.local` in this directory with the sign-in variables below and `API_URL` (see [Calling the API](#calling-the-api)). The browser reaches the backend through the Next.js server, and sign-in uses the backend's database and its migrations. See [backend/README.md](../backend/README.md) for PostgreSQL, migrations and the backend's own configuration.
 
 ### Sign-in (Better Auth)
 
@@ -22,6 +22,7 @@ BETTER_AUTH_SECRET=<random string of at least 32 characters>
 BETTER_AUTH_URL=http://localhost:3000
 GOOGLE_CLIENT_ID=<OAuth client ID>.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=<OAuth client secret>
+API_URL=http://localhost:8000
 ```
 
 | Variable | What it is |
@@ -30,6 +31,7 @@ GOOGLE_CLIENT_SECRET=<OAuth client secret>
 | `BETTER_AUTH_SECRET` | Signs and encrypts session cookies, and encrypts the API token signing keys. Generate one with `openssl rand -base64 32`. |
 | `BETTER_AUTH_URL` | The address the app is served from, without a trailing slash. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | A Google OAuth client of type "Web application" from the [Google Cloud console](https://console.cloud.google.com/apis/credentials). |
+| `API_URL` | Where the Next.js server reaches the FastAPI backend, without a trailing slash. Defaults to `http://localhost:8000`; set it wherever the app is deployed. Server-only: it isn't sent to the browser. |
 
 In the Google OAuth client, add `http://localhost:3000` as an authorised JavaScript origin and `http://localhost:3000/api/auth/callback/google` as an authorised redirect URI (use your own `BETTER_AUTH_URL` in other environments).
 
@@ -50,6 +52,24 @@ Better Auth keeps its data in `auth_user`, `auth_session`, `auth_account`, `auth
 
 ### Calling the API
 
+Browser code calls the API through Next.js, never FastAPI directly. `apiFetch` in `src/lib/api.ts` requests `/api/backend/<path>` on the app's own origin; the route handler in `src/app/api/backend/[...path]/route.ts` (logic in `src/lib/backend-proxy.ts`) then:
+
+- answers 401 `{"detail": "Your session ended. Sign in again."}` without calling the backend when nobody is signed in;
+- forwards only paths under `me`, `workspaces` and `docs` (anything else, including the legacy `files`, `chats` and `messages`, is a 404), refusing empty, `.` and `..` segments and encoded slashes;
+- gets a fresh API token with `getApiToken()` for every request and sends it to `API_URL` as `Authorization: Bearer <token>`, with the method, query string, body, `content-type` and `accept`, and nothing else from the browser (no cookies);
+- passes back the status, the body and the content type only (no `Set-Cookie`), or 502 `{"detail": "Couldn't reach Quire's server. Try again."}` when the backend can't be reached within 30 seconds.
+
+```ts
+import { ApiError, apiFetch } from "@/lib/api";
+
+const doc = await apiFetch<DocRead>(`/docs/${id}`);
+await apiFetch(`/docs/${id}`, { method: "PATCH", json: { title, blocks, revision } });
+```
+
+`apiFetch` returns the parsed JSON (undefined for 204) and throws `ApiError` with `status` and `detail`: FastAPI's message when it's a plain string, which can be shown as-is, otherwise null. A network failure is `status` 0. Use it from TanStack Query hooks; to reach a new backend router, add its first path segment to the list in `backend-proxy.ts`.
+
+#### Tokens
+
 The backend doesn't read the session cookie. Instead, Better Auth's JWT plugin issues short-lived tokens that the FastAPI backend verifies. `emailVerified` is false for password accounts, so don't trust `email` to match an existing record unless it's true:
 
 | | |
@@ -61,7 +81,7 @@ The backend doesn't read the session cookie. Instead, Better Auth's JWT plugin i
 | `exp` | 15 minutes after issue |
 | Claims | `sub` (the Better Auth user id), `email`, `emailVerified`, `name` |
 
-On the server, `getApiToken()` from `src/lib/session.ts` returns a token for the signed-in user (or `null`); send it as `Authorization: Bearer <token>`. In the browser, `GET /api/auth/token` returns `{ token }`. Get a new token for each request rather than storing one. The signing keys are kept, encrypted with `BETTER_AUTH_SECRET`, in `auth_jwks`, so changing the secret means clearing that table.
+On the server, `getApiToken()` from `src/lib/session.ts` returns a token for the signed-in user (or `null`); send it as `Authorization: Bearer <token>`. In the browser, `GET /api/auth/token` returns `{ token }`, but browser code should use `apiFetch` instead, so no token sits in page JS. Get a new token for each request rather than storing one. The signing keys are kept, encrypted with `BETTER_AUTH_SECRET`, in `auth_jwks`, so changing the secret means clearing that table.
 
 To see the sign-in page, run `npm run dev` and open [http://localhost:3000/sign-in](http://localhost:3000/sign-in). It renders without any of the variables above; signing in or creating an account needs them.
 
@@ -95,6 +115,6 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Unit tests never touch the network or need real API keys.
+Unit tests never touch the network or need real API keys. Mock the backend with [MSW](https://mswjs.io/): `server` from `src/test/msw.ts` starts with no handlers and fails any request that no handler answers, so each test adds its own with `server.use(http.get("*/api/backend/...", ...))`. Render components that use TanStack Query with `renderWithQuery(ui)` from `src/test/render.tsx`, which gives each test a fresh `QueryClient` without retries and returns it.
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, the build and the Playwright tests on every pull request.

@@ -38,9 +38,9 @@ The RE:ZERO pages (dashboard, workspace chat, files and clips) and Clerk have be
 
 ## Testing
 
-- **Vitest + React Testing Library** (jsdom) for unit and component tests. Put tests next to their code as `*.test.ts(x)`. Query by role and label, not test IDs or classes. Config: `vitest.config.mts` and `vitest.setup.ts` (jest-dom matchers, cleanup after each test).
+- **Vitest + React Testing Library** (jsdom) for unit and component tests. Put tests next to their code as `*.test.ts(x)`. Query by role and label, not test IDs or classes. Config: `vitest.config.mts` and `vitest.setup.ts` (jest-dom matchers, cleanup after each test, the MSW server from `src/test/msw.ts`). Render Query components with `renderWithQuery` from `src/test/render.tsx`.
 - **Playwright** for main user flows, in `e2e/`. It starts `next dev` on port 3100 and runs a desktop and a phone (Pixel 7) project. Install the browser once with `npx playwright install chromium`.
-- Mock the backend at the network boundary (for example with MSW), never by stubbing TanStack Query.
+- Mock the backend at the network boundary with MSW (`server.use(...)`), never by stubbing TanStack Query. Browser code calls the API with `apiFetch` from `src/lib/api.ts`, through the `/api/backend` proxy.
 - Tests that need Node rather than a DOM (for example reading files) start with `// @vitest-environment node`.
 
 ```bash
