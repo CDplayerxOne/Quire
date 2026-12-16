@@ -26,13 +26,14 @@ Create a PostgreSQL database named `rezero` with the `pgvector` extension. See t
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
 BETTER_AUTH_URL=http://localhost:3000
 GENAI_API_KEY=...
+API_KEY_ENCRYPTION_KEYS=...
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=us-east-1
 BUCKET_NAME=your-s3-bucket
 ```
 
-`BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults.
+`BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; see [Claude API keys](#claude-api-keys) to generate one.
 
 Run the migrations before starting the API: it never creates or changes tables itself, so a new or out-of-date database needs `alembic upgrade head` first. On Windows:
 
@@ -83,6 +84,42 @@ The token contract, which the frontend's jwt plugin must match:
 - The first request from a new Better Auth user creates a row in `user`, linked by `user.auth_user_id`. A row from before Better Auth with the same email and no `auth_user_id` is linked instead, but only when `emailVerified` is exactly `true` (Google sign-in). Password accounts have unverified emails, and anyone can sign up with any address, so a missing or `false` claim never links a row.
 - If an unverified token's email matches such a row, the request gets `409` ("An account with this email already exists. Sign in with Google to link it.") and nothing is created: `user.email` is unique, and the row's data stays with whoever proves they own the address. An unverified email that matches no row creates a new user as usual.
 - `get_current_user_id` still returns the user's integer id, so routers don't change. `GET /me` returns the signed-in user.
+
+## Claude API keys
+
+Quire calls Claude with each user's own API key (bring your own key). The backend has no Claude key of its own and never reads `ANTHROPIC_API_KEY`: every client is built from the signed-in user's saved key (`app/services/claude.py`). Model ids live only in `app/claude_models.py`.
+
+| Endpoint | What it does |
+|---|---|
+| `PUT /me/api-keys/anthropic` with `{"api_key": "..."}` | Checks the key with Claude (one `GET /v1/models` call, no retries, 10 second timeout), then saves it encrypted, replacing any saved key. A key Claude rejects (401 or 403) gets `422`, and so does a key whose account has a billing problem (402), with its own message; if Claude can't be reached or answers with a server error, `503` and nothing is saved. A rate-limited key (429) is saved, because Claude recognised it. |
+| `GET /me/api-keys/anthropic` | `{"provider", "saved", "last_four", "updated_at"}`. Never the key. |
+| `DELETE /me/api-keys/anthropic` | `204`, whether or not a key was saved. |
+
+All three need sign-in. Keys are never returned, logged or stored in plain text, and validation errors on these routes don't repeat the request body. Don't set `ANTHROPIC_LOG=debug` in production: the SDK then logs request details.
+
+### Encryption keys
+
+Saved keys are encrypted with [Fernet](https://cryptography.io/en/latest/fernet/) under the keys in `API_KEY_ENCRYPTION_KEYS`, a comma-separated list with the newest first. Without it (or with a value that isn't a Fernet key), saving a key answers `503` ("Saving API keys isn't set up on this server.") and the log says which setting is wrong. Generate a key with:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Keep it as secret as the database password, and keep a copy: if every key that encrypted a saved API key is lost, those users have to save their keys again.
+
+To rotate:
+
+1. Put a new key first and keep the old ones after it: `API_KEY_ENCRYPTION_KEYS=<new>,<old>`. Restart the API. New saves use the new key; old ones still read.
+2. Re-encrypt every saved key with the new key (from `backend/`, with the same environment):
+
+   ```bash
+   python -m app.services.api_keys rotate
+   ```
+
+   It prints how many keys it re-encrypted, and exits with an error listing any it couldn't read with the listed keys.
+3. Once it reports no unreadable keys, remove the old key from `API_KEY_ENCRYPTION_KEYS` and restart.
+
+Fernet doesn't bind a ciphertext to its row, so someone who can write to the database could swap two users' encrypted keys. Anyone with that access can already do more harm, so this is an accepted trade-off.
 
 ## Docs API
 

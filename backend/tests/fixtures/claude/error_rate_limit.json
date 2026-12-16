@@ -1,0 +1,15 @@
+{
+  "status": 429,
+  "headers": {
+    "content-type": "application/json",
+    "request-id": "req_fixture_error_rate_limit"
+  },
+  "body": {
+    "type": "error",
+    "error": {
+      "type": "rate_limit_error",
+      "message": "Number of requests has exceeded your rate limit."
+    },
+    "request_id": "req_fixture_error_rate_limit"
+  }
+}

@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, func, text
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Index, Relationship, SQLModel
 
@@ -27,6 +27,33 @@ class User(UserBase, table=True):
     username: str | None = Field(default=None, index=True)
     created_at: str | None = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     workspaces: list["Workspace"] = Relationship(back_populates="user")
+
+
+class UserApiKey(SQLModel, table=True):
+    """A user's own key for an AI provider, encrypted (see app/services/api_keys.py)."""
+
+    __tablename__ = "user_api_key"  # type: ignore[assignment]
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", name="uq_user_api_key_user_id_provider"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    )
+    provider: str
+    # Fernet token of the key. Never the key itself.
+    ciphertext: str = Field(sa_column=Column(Text, nullable=False))
+    # Shown so people can tell which key is saved.
+    last_four: str
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
+    )
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
+    )
 
 
 class WorkspaceBase(SQLModel):
