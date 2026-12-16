@@ -24,9 +24,40 @@ const TIMEOUT_MS = 30_000;
 
 const SIGNED_OUT = "Your session ended. Sign in again.";
 const UNREACHABLE = "Couldn't reach Quire's server. Try again.";
+const CROSS_SITE = "This request didn't come from Quire, so it wasn't sent.";
+
+// Every answer is served from Quire's own origin, so it must never act as a
+// page there (FastAPI's Swagger UI lives at /docs, under an allowed root) and
+// never be cached, since it's one user's data.
+const INERT_HEADERS = {
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+};
 
 function detail(status: number, message: string): Response {
-  return Response.json({ detail: message }, { status });
+  return Response.json({ detail: message }, { status, headers: INERT_HEADERS });
+}
+
+/**
+ * True when a browser sent this from another site (cross-site request
+ * forgery). Writes must come from Quire's own pages: Sec-Fetch-Site says so in
+ * current browsers; older ones send Origin, which must match the host. A
+ * client that sends neither isn't a browser acting for someone else.
+ */
+function isCrossSite(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site) return site !== "same-origin";
+
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  const host =
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host");
+  try {
+    return new URL(origin).host !== host;
+  } catch {
+    return true;
+  }
 }
 
 /** Next.js hands over decoded segments, so a `%2F` arrives here as `/`. */
@@ -53,6 +84,7 @@ export async function proxyToBackend(
 ): Promise<Response> {
   const method = request.method.toUpperCase();
   if (!METHODS.has(method)) return detail(405, "Method not allowed");
+  if (method !== "GET" && isCrossSite(request)) return detail(403, CROSS_SITE);
 
   const target = targetUrl(request, segments, deps.baseUrl);
   if (!target) return detail(404, "Not found");
@@ -79,6 +111,8 @@ export async function proxyToBackend(
       headers,
       body,
       cache: "no-store",
+      // A redirect would send the token wherever the backend pointed: refuse it.
+      redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
@@ -87,7 +121,7 @@ export async function proxyToBackend(
 
   // Pass the body through as a stream; drop every header but the content type
   // (no Set-Cookie from the backend reaches the browser).
-  const responseHeaders = new Headers();
+  const responseHeaders = new Headers(INERT_HEADERS);
   const contentType = upstream.headers.get("content-type");
   if (contentType) responseHeaders.set("content-type", contentType);
   return new Response(NO_BODY_STATUSES.has(upstream.status) ? null : upstream.body, {

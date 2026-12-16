@@ -4,6 +4,8 @@
  * and forwards them to FastAPI (see `backend-proxy.ts`).
  */
 
+const API_PREFIX = "/api/backend";
+
 /** A failed API call. `status` is 0 when the request never got an answer. */
 export class ApiError extends Error {
   readonly status: number;
@@ -40,16 +42,25 @@ async function readDetail(response: Response): Promise<string | null> {
 /**
  * Calls the API at `path` (for example `/docs/<id>`) and returns the parsed
  * JSON, or undefined for 204. Throws ApiError for an error status or a network
- * failure; an abort is rethrown as it is.
+ * failure; an abort is rethrown as it is. Encode ids you put in `path` with
+ * encodeURIComponent; a path that resolves outside `/api/backend/` throws a
+ * TypeError before anything is sent.
  */
 export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
   const { method = "GET", json, signal } = options;
+  const url = new URL(`${API_PREFIX}${path}`, window.location.origin);
+  // A path built from untrusted input (a doc id from the address bar, say)
+  // could climb out with "..": refuse it rather than call another of Quire's
+  // routes, like /api/auth, with the user's cookies.
+  if (url.origin !== window.location.origin || !url.pathname.startsWith(`${API_PREFIX}/`)) {
+    throw new TypeError(`apiFetch path must stay under ${API_PREFIX}/: ${path}`);
+  }
   const headers = new Headers({ accept: "application/json" });
   if (json !== undefined) headers.set("content-type", "application/json");
 
   let response: Response;
   try {
-    response = await fetch(new URL(`/api/backend${path}`, window.location.origin), {
+    response = await fetch(url, {
       method,
       headers,
       body: json === undefined ? undefined : JSON.stringify(json),
