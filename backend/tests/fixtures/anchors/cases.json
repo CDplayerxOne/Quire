@@ -1,0 +1,101 @@
+{
+  "about": "How a TextAnchor is found again after its text block's markdown changes. Offsets count Unicode code points, not UTF-16 units or bytes. `anchor` is what was stored; `markdown` is the block's new source; `expected` is the anchor found again (same quote, new offsets, fresh prefix and suffix), or null when it is orphaned.",
+  "cases": [
+    {
+      "name": "unchanged",
+      "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": " sat"},
+      "markdown": "the cat sat",
+      "expected": {"start": 4, "end": 7, "prefix": "the ", "suffix": " sat"}
+    },
+    {
+      "name": "insertion before shifts it",
+      "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": " sat"},
+      "markdown": "oh, the cat sat",
+      "expected": {"start": 8, "end": 11, "prefix": "oh, the ", "suffix": " sat"}
+    },
+    {
+      "name": "insertion after keeps it in place",
+      "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": " sat"},
+      "markdown": "the cat sat down",
+      "expected": {"start": 4, "end": 7, "prefix": "the ", "suffix": " sat down"}
+    },
+    {
+      "name": "quote still at its old offsets stays there, even if another repeat matches the context better",
+      "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": " sat"},
+      "markdown": "a b cat, the cat sat",
+      "expected": {"start": 4, "end": 7, "prefix": "a b ", "suffix": ", the cat sat"}
+    },
+    {
+      "name": "quote edited is orphaned",
+      "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": " sat"},
+      "markdown": "the dog sat",
+      "expected": null
+    },
+    {
+      "name": "quote deleted is orphaned",
+      "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": " sat"},
+      "markdown": "the sat",
+      "expected": null
+    },
+    {
+      "name": "empty block is orphaned",
+      "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": " sat"},
+      "markdown": "",
+      "expected": null
+    },
+    {
+      "name": "quote moves within the block",
+      "anchor": {"start": 11, "end": 14, "quote": "dog", "prefix": "cat first. ", "suffix": " second."},
+      "markdown": "dog second. cat first.",
+      "expected": {"start": 0, "end": 3, "prefix": "", "suffix": " second. cat first."}
+    },
+    {
+      "name": "block got shorter than the old position",
+      "anchor": {"start": 11, "end": 14, "quote": "end", "prefix": "start, the ", "suffix": ""},
+      "markdown": "the end",
+      "expected": {"start": 4, "end": 7, "prefix": "the ", "suffix": ""}
+    },
+    {
+      "name": "repeat resolved by context over position",
+      "anchor": {"start": 24, "end": 27, "quote": "cat", "prefix": "a black cat and a white ", "suffix": ""},
+      "markdown": "a white cat and a big black cat",
+      "expected": {"start": 8, "end": 11, "prefix": "a white ", "suffix": " and a big black cat"}
+    },
+    {
+      "name": "repeat with equal context resolved by nearest old position",
+      "anchor": {"start": 6, "end": 9, "quote": "cat", "prefix": "zzz", "suffix": "zzz"},
+      "markdown": "a cat b cat c",
+      "expected": {"start": 8, "end": 11, "prefix": "a cat b ", "suffix": " c"}
+    },
+    {
+      "name": "repeat equally near resolved by the earliest",
+      "anchor": {"start": 5, "end": 8, "quote": "cat", "prefix": "zzz", "suffix": "zzz"},
+      "markdown": "a cat b cat c",
+      "expected": {"start": 2, "end": 5, "prefix": "a ", "suffix": " b cat c"}
+    },
+    {
+      "name": "overlapping repeats are all candidates",
+      "anchor": {"start": 2, "end": 4, "quote": "aa", "prefix": "xa", "suffix": ""},
+      "markdown": "aaa",
+      "expected": {"start": 1, "end": 3, "prefix": "a", "suffix": ""}
+    },
+    {
+      "name": "quote at the very start",
+      "anchor": {"start": 0, "end": 3, "quote": "cat", "prefix": "", "suffix": " sat"},
+      "markdown": "the cat sat",
+      "expected": {"start": 4, "end": 7, "prefix": "the ", "suffix": " sat"}
+    },
+    {
+      "name": "quote at the very end",
+      "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": ""},
+      "markdown": "so the cat",
+      "expected": {"start": 7, "end": 10, "prefix": "so the ", "suffix": ""}
+    },
+    {
+      "name": "emoji before the quote count as one code point each",
+      "anchor": {"start": 2, "end": 5, "quote": "cat", "prefix": "😀 ", "suffix": ""},
+      "markdown": "😀😀 cat",
+      "expected": {"start": 3, "end": 6, "prefix": "😀😀 ", "suffix": ""}
+    }
+  ]
+}
