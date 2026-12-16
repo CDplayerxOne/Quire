@@ -56,8 +56,12 @@ export function WorkspaceFrame({
             newDocPending={newDocPending}
           />
         ) : (
-          // Nothing to switch to or create in yet; the bar keeps its place.
-          <header className="min-h-[57px] border-b border-line-subtle" />
+          // No workspace to switch to or create in (none yet, or the list
+          // didn't load): the bar keeps its place and the page's own actions.
+          <header className="flex min-h-[57px] flex-wrap items-center gap-2.5 border-b border-line-subtle px-4 py-3 sm:px-6">
+            <div className="min-w-0 flex-1 truncate text-[13px] text-muted">{location}</div>
+            {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+          </header>
         )
       }
     >

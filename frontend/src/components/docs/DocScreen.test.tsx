@@ -417,6 +417,18 @@ describe("DocScreen, editing", () => {
     expect(saved.defaultPrevented).toBe(false);
   });
 
+  it("can still edit and save when the workspaces don't load", async () => {
+    serve();
+    server.use(http.get("*/api/backend/workspaces", () => HttpResponse.error()));
+    const bodies = servePatch();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+  });
+
   it("hides Edit on phones, which are read-only", async () => {
     serve();
     renderDoc();

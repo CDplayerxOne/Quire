@@ -74,4 +74,21 @@ describe("WorkspaceFrame", () => {
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New doc" })).not.toBeInTheDocument();
   });
+
+  it("keeps the location and actions in the top bar when the workspace isn't known", () => {
+    render(
+      <WorkspaceFrame
+        workspaces={[]}
+        current={null}
+        accountName="Sam"
+        location="My doc"
+        actions={<button type="button">Save</button>}
+      >
+        <p>Page</p>
+      </WorkspaceFrame>,
+    );
+    const banner = screen.getByRole("banner");
+    expect(within(banner).getByText("My doc")).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Save" })).toBeInTheDocument();
+  });
 });
