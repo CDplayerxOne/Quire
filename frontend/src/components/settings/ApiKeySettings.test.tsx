@@ -1,8 +1,9 @@
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import ReactQueryProvider from "@/components/providers/ReactQueryProvider";
 import { server } from "@/test/msw";
 import { renderWithQuery } from "@/test/render";
 
@@ -297,6 +298,25 @@ describe("ApiKeySettings", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByLabelText("Claude API key")).toBeInTheDocument();
+  });
+
+  it("doesn't retry a load refused because the session ended", async () => {
+    let gets = 0;
+    server.use(
+      http.get(ENDPOINT, () => {
+        gets += 1;
+        return HttpResponse.json({ detail: "Your session ended. Sign in again." }, { status: 401 });
+      }),
+    );
+    // The app's own query client, which retries other failures; the test helper's never does.
+    render(
+      <ReactQueryProvider>
+        <ApiKeySettings />
+      </ReactQueryProvider>,
+    );
+
+    expect(await screen.findByRole("link", { name: "Sign in again" })).toBeInTheDocument();
+    expect(gets).toBe(1);
   });
 
   it("sends a signed-out person to sign in when the load is refused", async () => {
