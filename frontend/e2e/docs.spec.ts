@@ -1,0 +1,164 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Reading and editing a doc on its dev-only preview route, with the API mocked
+// at the same-origin proxy (DESIGN.md: Typography, Top bar, Edit mode).
+
+const DOC_ID = "00000000-0000-4000-8000-000000000001";
+
+const DOC = {
+  id: DOC_ID,
+  workspace_id: "w1",
+  title: "Preview doc",
+  revision: 3,
+  created_at: "2026-12-16T10:00:00Z",
+  updated_at: "2026-12-16T10:00:00Z",
+  blocks: [
+    {
+      id: "b1",
+      type: "text",
+      markdown:
+        "# First section\n\nA paragraph long enough to wrap across the reading column, so the column's width shows how long a line can get before it wraps onto the next one.",
+    },
+    { id: "b2", type: "widget", widget: "address-split", props: {} },
+  ],
+};
+
+async function mockApi(page: Page) {
+  const patches: unknown[] = [];
+  let revision = DOC.revision;
+  await page.route("**/api/backend/workspaces", (route) =>
+    route.fulfill({ json: [{ id: 1, public_id: "w1", user_id: 1, name: "Preview workspace" }] }),
+  );
+  await page.route(`**/api/backend/docs/${DOC_ID}`, async (route) => {
+    const request = route.request();
+    if (request.method() === "PATCH") {
+      const body = request.postDataJSON() as { title: string; blocks: unknown[] };
+      patches.push(body);
+      revision += 1;
+      return route.fulfill({ json: { ...DOC, ...body, revision } });
+    }
+    return route.fulfill({ json: DOC });
+  });
+  return patches;
+}
+
+async function useLightTheme(page: Page) {
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+}
+
+async function box(page: Page, locator: ReturnType<Page["locator"]>) {
+  const b = await locator.boundingBox();
+  if (!b) throw new Error("element is not visible");
+  return b;
+}
+
+test.describe("Doc", () => {
+  test("reads in a column with the doc's type sizes", async ({ page }, testInfo) => {
+    await mockApi(page);
+    await page.goto("/dev/doc");
+    const phone = testInfo.project.name === "phone";
+
+    const title = page.getByRole("heading", { level: 1, name: "Preview doc" });
+    await expect(title).toHaveCSS("font-size", phone ? "34px" : "48px");
+    await expect(title).toHaveCSS("font-weight", "600");
+    const paragraph = page.getByText(/A paragraph long enough/);
+    await expect(paragraph).toHaveCSS("font-size", phone ? "16.5px" : "17.5px");
+    expect((await box(page, page.getByRole("article"))).width).toBeLessThanOrEqual(680);
+    await expect(page.getByText("This widget can't be shown yet.")).toBeVisible();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+  });
+
+  test("hides Edit on phones", async ({ page }, testInfo) => {
+    await mockApi(page);
+    await page.goto("/dev/doc");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const edit = page.getByRole("button", { name: "Edit" });
+    if (testInfo.project.name === "phone") await expect(edit).toBeHidden();
+    else await expect(edit).toBeVisible();
+  });
+
+  test("edits from the keyboard and saves with Ctrl+S", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "phone", "Phones are read-only");
+    const patches = await mockApi(page);
+    await page.goto("/dev/doc");
+
+    const edit = page.getByRole("button", { name: "Edit" });
+    await edit.focus();
+    await page.keyboard.press("Enter");
+    await expect(edit).toHaveAttribute("aria-pressed", "true");
+
+    const block = page.getByRole("textbox", { name: "Text block 1" });
+    await block.focus();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Edited.");
+    await expect(page.getByRole("status")).toHaveText("Unsaved changes");
+    await page.keyboard.press("Control+s");
+
+    await expect(page.getByRole("status")).toHaveText("Saved");
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({ revision: 3, title: "Preview doc" });
+    const blocks = (patches[0] as { blocks: { id: string; markdown?: string }[] }).blocks;
+    expect(blocks.map((b) => b.id)).toEqual(["b1", "b2"]);
+    expect(blocks[0].markdown).toMatch(/ Edited\.$/);
+  });
+
+  for (const [theme, accent] of [
+    ["dark", "rgb(110, 123, 255)"],
+    ["light", "rgb(65, 82, 240)"],
+  ] as const) {
+    test(`shows the accent focus ring on Edit and Save in ${theme}`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name === "phone", "Phones are read-only");
+      await mockApi(page);
+      await page.goto("/dev/doc");
+      if (theme === "light") await useLightTheme(page);
+
+      const edit = page.getByRole("button", { name: "Edit" });
+      await edit.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("textbox", { name: "Title" }).fill("Renamed");
+      const save = page.getByRole("button", { name: "Save" });
+      for (const control of [save, edit]) {
+        await control.focus();
+        await expect(control).toHaveCSS("outline-style", "solid");
+        await expect(control).toHaveCSS("outline-width", "2px");
+        await expect(control).toHaveCSS("outline-color", accent);
+      }
+    });
+  }
+
+});
+
+// A tablet: wide enough to edit, with a touch screen. Only the phone project
+// emulates touch, so pointer: coarse applies there.
+test.describe("Doc on a touch tablet", () => {
+  test.use({ viewport: { width: 900, height: 1000 } });
+
+  test("gives Edit and Save 44px targets", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "Needs touch emulation");
+    await mockApi(page);
+    await page.goto("/dev/doc");
+    const edit = page.getByRole("button", { name: "Edit" });
+    await edit.click();
+    await page.getByRole("textbox", { name: "Title" }).fill("Renamed");
+    for (const control of [edit, page.getByRole("button", { name: "Save" })]) {
+      expect((await box(page, control)).height).toBeGreaterThanOrEqual(44);
+    }
+  });
+});
+
+test("/docs sends signed-out visitors to sign in", async ({ page }) => {
+  await page.goto("/docs");
+  await expect(page).toHaveURL(/\/sign-in\?callbackURL=%2Fdocs$/);
+});
+
+test("/docs/<id> sends signed-out visitors to sign in", async ({ page }) => {
+  await page.goto("/docs/abc");
+  await expect(page).toHaveURL(/\/sign-in\?callbackURL=%2Fdocs%2Fabc$/);
+});
