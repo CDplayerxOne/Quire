@@ -417,6 +417,12 @@ describe("DocScreen, editing", () => {
     expect(saved.defaultPrevented).toBe(false);
   });
 
+  it("keeps the doc title as the page's only h1 while editing", async () => {
+    await startEditing();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Virtual memory");
+  });
+
   it("sends one save, not two, when Edit or Ctrl+S is pressed while saving", async () => {
     const bodies: Patch[] = [];
     let revision = DOC.revision;

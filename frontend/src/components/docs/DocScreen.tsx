@@ -285,12 +285,16 @@ function LoadedDoc({
           />
         )}
         {editing ? (
-          <DocEditor
-            draft={draft}
-            onChange={setDraft}
-            titleError={titleError}
-            titleRef={titleRef}
-          />
+          <>
+            {/* The title is a field while editing; it's still the page's heading. */}
+            <h1 className="sr-only">{doc.title}</h1>
+            <DocEditor
+              draft={draft}
+              onChange={setDraft}
+              titleError={titleError}
+              titleRef={titleRef}
+            />
+          </>
         ) : (
           <DocArticle doc={doc} />
         )}
