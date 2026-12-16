@@ -62,6 +62,27 @@ test.describe("Claude API key settings", () => {
     expect(page.url()).not.toContain(KEY);
   });
 
+  test("explains a refused key sent from the keyboard and keeps focus on the field", async ({
+    page,
+  }) => {
+    const refusal =
+      "Claude didn't accept this key. Copy it again from the Claude Console and paste it here.";
+    await mockApiKey(page, {
+      GET: (route) => route.fulfill({ json: NO_KEY }),
+      PUT: (route) => route.fulfill({ status: 422, json: { detail: refusal } }),
+    });
+    await page.goto("/dev/settings");
+    const field = page.getByLabel("Claude API key");
+    await field.focus();
+    await page.keyboard.type(KEY);
+    await page.keyboard.press("Enter");
+
+    await expect(field).toHaveAccessibleDescription(refusal);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toBeFocused();
+    expect(page.url()).not.toContain(KEY);
+  });
+
   test("deletes a key after confirming", async ({ page }) => {
     let deletes = 0;
     await mockApiKey(page, {
@@ -113,6 +134,16 @@ test.describe("Claude API key settings", () => {
       await expect(save).toHaveCSS("outline-color", accent);
     });
   }
+});
+
+test("shows Delete key in each theme's destructive colour", async ({ page }) => {
+  await mockApiKey(page, { GET: (route) => route.fulfill({ json: SAVED }) });
+  await page.goto("/dev/settings");
+  const remove = page.getByRole("button", { name: "Delete key" });
+
+  await expect(remove).toHaveCSS("color", "rgb(255, 138, 138)");
+  await useLightTheme(page);
+  await expect(remove).toHaveCSS("color", "rgb(180, 35, 24)");
 });
 
 test.describe("Claude API key settings at phone width", () => {
