@@ -121,6 +121,30 @@ To rotate:
 
 Fernet doesn't bind a ciphertext to its row, so someone who can write to the database could swap two users' encrypted keys. Anyone with that access can already do more harm, so this is an accepted trade-off.
 
+## Docs API
+
+A doc is an ordered list of blocks, stored as JSON in `doc.blocks` (see [SPEC §2](../docs/SPEC.md#blocks) and [§10](../docs/SPEC.md#10-decisions-and-open-questions)). Every endpoint needs sign-in. Ids in paths are public UUIDs (`workspace.public_id`, `doc.public_id`).
+
+| Endpoint | Does |
+|---|---|
+| `GET /workspaces/{workspace_id}/docs` | Lists the workspace's docs, newest change first, without their blocks: `id`, `title`, `revision`, `created_at`, `updated_at` |
+| `POST /workspaces/{workspace_id}/docs` | Creates a doc from `{"title", "blocks"?}`. `201` with the doc |
+| `GET /docs/{doc_id}` | The doc: the fields above plus `workspace_id` and `blocks` |
+| `PATCH /docs/{doc_id}` | Replaces the `title`, the whole `blocks` list, or both, and adds one to `revision`. Send the `revision` you last saw: if the doc has changed since, you get `409` ("This doc changed since you opened it. Reload to see the latest version.") and nothing changes. Leave `revision` out only to overwrite whatever is there |
+| `DELETE /docs/{doc_id}` | Deletes the doc. `204` |
+
+Blocks (`app/schemas/docs.py`) are told apart by `type`. Each has an `id` (a UUID, made for you if you leave it out) that must stay the same across edits, because anchors will point at it. Unknown types and unknown fields are refused with `422`.
+
+| `type` | Fields |
+|---|---|
+| `text` | `markdown`: one flowing chunk, up to 200,000 characters |
+| `image` | `src`: an `https` URL of up to 2,048 characters; `alt` (default `""`) |
+| `widget` | `widget`: a slug such as `bar-chart` (lowercase letters, digits and hyphens, starting with a letter); `props`: a JSON object (default `{}`) |
+
+A doc holds up to 1,000 blocks with unique ids, and a title of 1 to 200 characters (trimmed). Text anywhere in a doc can't contain the NUL character (U+0000), because Postgres can't store it (`422`). Numbers in `props` must be finite.
+
+Only a workspace's owner can see or change it and its docs, checked in one place (`app/services/workspace_access.py`) because roles and sharing are still open (SPEC §10). A workspace or doc that isn't yours answers `404`, the same as one that doesn't exist, so ids can't be probed. The older RE:ZERO routes answer `403` instead. Deleting a workspace deletes its docs.
+
 ## Migrations
 
 To create a new migration after changing a model:

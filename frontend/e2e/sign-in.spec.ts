@@ -125,6 +125,65 @@ test.describe("Sign in", () => {
     await expect(page.getByLabel("Password")).toHaveAttribute("aria-invalid", "true");
   });
 
+  for (const theme of ["dark", "light"] as const) {
+    test(`marks wrong details with a text-coloured border in ${theme}`, async ({ page }) => {
+      await page.route("**/api/auth/sign-in/username", (route) =>
+        route.fulfill({ status: 401, json: { code: "INVALID_USERNAME_OR_PASSWORD" } }),
+      );
+
+      await page.goto("/sign-in");
+      if (theme === "light") {
+        await page.evaluate(() => {
+          document.documentElement.dataset.theme = "light";
+        });
+      }
+      const identifier = page.getByLabel("Username or email");
+      const password = page.getByLabel("Password");
+      const before = await identifier.evaluate((input) => getComputedStyle(input).borderTopColor);
+      await identifier.fill("ada_l");
+      await password.fill("wrong password");
+      await page.getByRole("button", { name: "Sign in" }).click();
+
+      const alert = page
+        .getByRole("alert")
+        .filter({ hasText: "That username or password isn't right." });
+      await expect(alert).toBeVisible();
+      await expect(alert.locator("svg.lucide-circle-alert")).toBeVisible();
+
+      // --q-text as a computed colour, read from an element that uses it.
+      const textColour = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--q-text)";
+        document.body.append(probe);
+        const colour = getComputedStyle(probe).color;
+        probe.remove();
+        return colour;
+      });
+      expect(textColour).toBe(theme === "dark" ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)");
+      for (const field of [identifier, password]) {
+        await expect(field).toHaveAttribute("aria-invalid", "true");
+        await expect(field).toHaveCSS("border-top-color", textColour);
+        // The inset ring makes the border read 2px without moving anything.
+        const shadow = await field.evaluate((input) => getComputedStyle(input).boxShadow);
+        expect(shadow).toContain(`${textColour} 0px 0px 0px 1px inset`);
+        const box = await field.boundingBox();
+        expect(box?.height).toBe(44);
+      }
+      expect(before).not.toBe(textColour);
+      await expect(alert).toHaveCSS("color", textColour);
+
+      // The focused field keeps the accent focus ring on top of the error style.
+      await expect(password).toBeFocused();
+      await expect(password).toHaveCSS("outline-style", "solid");
+      await expect(password).toHaveCSS("outline-width", "2px");
+      await expect(password).toHaveCSS("outline-offset", "2px");
+      await expect(password).toHaveCSS(
+        "outline-color",
+        theme === "dark" ? "rgb(110, 123, 255)" : "rgb(65, 82, 240)",
+      );
+    });
+  }
+
   test("creates an account, and explains a taken username", async ({ page }) => {
     let body: unknown;
     await page.route("**/api/auth/sign-up/email", async (route) => {

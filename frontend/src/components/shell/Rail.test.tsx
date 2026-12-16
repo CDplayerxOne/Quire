@@ -39,6 +39,13 @@ describe("Rail", () => {
     );
   });
 
+  it("uses the FileText icon for Docs and the Archive icon for Stacks", () => {
+    const rail = renderRail();
+    const icon = (name: string) => within(rail).getByRole("link", { name }).querySelector("svg");
+    expect(icon("Docs")).toHaveClass("lucide-file-text");
+    expect(icon("Stacks")).toHaveClass("lucide-archive");
+  });
+
   it("marks only the active place as the current page", () => {
     const rail = renderRail("stacks");
     expect(within(rail).getByRole("link", { name: "Stacks" })).toHaveAttribute(

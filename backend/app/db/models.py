@@ -1,8 +1,10 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint, func
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Index, Relationship, SQLModel
 
 
@@ -155,3 +157,35 @@ class Message(MessageBase, table=True):
     content: str
     created_at: str = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     chat: Chat = Relationship(back_populates="messages")
+
+
+class Doc(SQLModel, table=True):
+    """A doc: an ordered list of blocks, stored as JSON (SPEC §10, doc storage).
+
+    `blocks` holds what app/schemas/docs.py validated, dumped to JSON. Replace
+    the list rather than changing it in place, or SQLAlchemy won't see the change.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    public_id: uuid.UUID = Field(default_factory=uuid.uuid4, unique=True, index=True)
+    # No Workspace.docs relationship: the database deletes a workspace's docs.
+    workspace_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("workspace.id", ondelete="CASCADE"), nullable=False)
+    )
+    title: str
+    blocks: list[dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column(JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    )
+    # Goes up by one on every change; a PATCH that names an older one is refused.
+    revision: int = Field(default=1, sa_column_kwargs={"server_default": text("1")})
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
+    )
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
+    )
+
+    __table_args__ = (Index("ix_doc_workspace_id_updated_at", "workspace_id", "updated_at"),)

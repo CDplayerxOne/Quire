@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 import { TOO_MANY_TRIES, type AuthError } from "./auth-errors";
+import { FieldError } from "./FieldError";
 import { TextField } from "./TextField";
 
 const FAILED = "Couldn't create your account. Check your connection and try again.";
@@ -95,6 +96,8 @@ export function PasswordSignUpForm({ callbackURL }: { callbackURL: string }) {
   }
 
   const errorIdFor = (field: Field) => (failure?.field === field ? errorId : undefined);
+  const errorFor = (field: Field) =>
+    failure?.field === field && <FieldError id={errorId}>{failure.message}</FieldError>;
   return (
     <form className="flex flex-col gap-4" onSubmit={signUp}>
       <TextField
@@ -102,6 +105,7 @@ export function PasswordSignUpForm({ callbackURL }: { callbackURL: string }) {
         name="username"
         ref={usernameField}
         errorId={errorIdFor("username")}
+        error={errorFor("username")}
         autoComplete="username"
         autoCapitalize="none"
         spellCheck={false}
@@ -115,6 +119,7 @@ export function PasswordSignUpForm({ callbackURL }: { callbackURL: string }) {
         autoComplete="email"
         ref={emailField}
         errorId={errorIdFor("email")}
+        error={errorFor("email")}
         required
       />
       <TextField
@@ -124,14 +129,15 @@ export function PasswordSignUpForm({ callbackURL }: { callbackURL: string }) {
         autoComplete="new-password"
         ref={passwordField}
         errorId={errorIdFor("password")}
+        error={errorFor("password")}
         hint="At least 8 characters."
         required
       />
       <Button ref={submitButton} type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Creating account…" : "Create account"}
       </Button>
-      {failure && (
-        <p id={errorId} role="alert" className="text-sm text-body">
+      {failure && !failure.field && (
+        <p role="alert" className="text-sm text-body">
           {failure.message}
         </p>
       )}
