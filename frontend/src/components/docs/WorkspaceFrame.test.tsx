@@ -1,0 +1,77 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { WorkspaceFrame } from "./WorkspaceFrame";
+
+const workspaces = [
+  { id: "w1", name: "Course notes" },
+  { id: "w 2", name: "Side project" },
+];
+
+describe("WorkspaceFrame", () => {
+  it("puts the page in the app shell with Docs active for the current workspace", () => {
+    render(
+      <WorkspaceFrame workspaces={workspaces} current={workspaces[1]} accountName="Sam Lee">
+        <h1>Page</h1>
+      </WorkspaceFrame>,
+    );
+    const rail = screen.getByRole("navigation", { name: "Workspace" });
+    expect(within(rail).getByRole("link", { name: "Docs" })).toHaveAttribute(
+      "href",
+      "/docs?workspace=w%202",
+    );
+    expect(within(rail).getByRole("link", { name: "Docs" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(rail).getByRole("link", { name: "Stacks" })).toHaveAttribute("href", "/stacks");
+    expect(within(rail).getByRole("button", { name: "Account" })).toHaveTextContent("SL");
+    expect(within(screen.getByRole("main")).getByRole("heading", { name: "Page" })).toBeVisible();
+  });
+
+  it("switches workspaces through the docs list", async () => {
+    render(
+      <WorkspaceFrame workspaces={workspaces} current={workspaces[0]} accountName="Sam">
+        <p>Page</p>
+      </WorkspaceFrame>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Course notes" }));
+    expect(screen.getByRole("link", { name: "Side project" })).toHaveAttribute(
+      "href",
+      "/docs?workspace=w%202",
+    );
+  });
+
+  it("passes New doc, the location and the actions to the top bar", async () => {
+    const onNewDoc = vi.fn();
+    render(
+      <WorkspaceFrame
+        workspaces={workspaces}
+        current={workspaces[0]}
+        accountName="Sam"
+        location="My doc"
+        actions={<button type="button">Edit</button>}
+        onNewDoc={onNewDoc}
+      >
+        <p>Page</p>
+      </WorkspaceFrame>,
+    );
+    const banner = screen.getByRole("banner");
+    expect(within(banner).getByText("My doc")).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    await userEvent.click(within(banner).getByRole("button", { name: "New doc" }));
+    expect(onNewDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the rail and an empty top bar when there's no workspace yet", () => {
+    render(
+      <WorkspaceFrame workspaces={[]} current={null} accountName="Sam">
+        <h1>Create a workspace</h1>
+      </WorkspaceFrame>,
+    );
+    expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New doc" })).not.toBeInTheDocument();
+  });
+});

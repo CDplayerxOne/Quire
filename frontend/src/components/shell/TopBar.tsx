@@ -12,8 +12,15 @@ export interface TopBarProps {
   workspaces: WorkspaceLink[];
   /** Where you are, in muted text: usually the open doc's title. */
   location?: ReactNode;
-  /** Where New doc goes. Without one, New doc shows but is disabled. */
+  /** Where New doc goes. Wins over onNewDoc when both are given. */
   newDocHref?: string;
+  /**
+   * Runs when New doc is pressed and there's no href: creating a doc is a POST,
+   * which a prefetching link must never do. Without either, New doc is disabled.
+   */
+  onNewDoc?: () => void;
+  /** True while onNewDoc's work runs: New doc shows "Creating doc…" and can't be pressed again. */
+  newDocPending?: boolean;
   /** Actions for the current context, at the end of the bar. */
   actions?: ReactNode;
   className?: string;
@@ -28,13 +35,15 @@ export function TopBar({
   workspaces,
   location,
   newDocHref,
+  onNewDoc,
+  newDocPending = false,
   actions,
   className,
 }: TopBarProps) {
   const newDocContent = (
     <>
       <Plus aria-hidden="true" />
-      New doc
+      {newDocPending ? "Creating doc…" : "New doc"}
     </>
   );
 
@@ -51,7 +60,12 @@ export function TopBar({
           <Link href={newDocHref}>{newDocContent}</Link>
         </Button>
       ) : (
-        <Button variant="secondary" disabled>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!onNewDoc || newDocPending}
+          onClick={onNewDoc}
+        >
           {newDocContent}
         </Button>
       )}
