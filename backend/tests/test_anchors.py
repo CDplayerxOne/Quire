@@ -23,9 +23,11 @@ from app.services.anchors import (
 )
 
 BLOCK_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
-CASES = json.loads(
+_CASE_FILE = json.loads(
     (Path(__file__).parent / "fixtures" / "anchors" / "cases.json").read_text(encoding="utf-8")
-)["cases"]
+)
+ANCHOR_AT_CASES = _CASE_FILE["anchor_at"]
+CASES = _CASE_FILE["reanchor"]
 
 
 def anchor(**fields: Any) -> TextAnchor:
@@ -74,6 +76,16 @@ def test_anchor_at_context_is_short_at_block_edges() -> None:
 def test_anchor_at_refuses_bad_ranges(markdown: str, start: int, end: int) -> None:
     with pytest.raises(AnchorRangeError):
         anchor_at(BLOCK_ID, markdown, start, end)
+
+
+@pytest.mark.parametrize("case", ANCHOR_AT_CASES, ids=[case["name"] for case in ANCHOR_AT_CASES])
+def test_anchor_at_cases(case: dict[str, Any]) -> None:
+    if case["expected"] is None:
+        with pytest.raises(AnchorRangeError):
+            anchor_at(BLOCK_ID, case["markdown"], case["start"], case["end"])
+    else:
+        result = anchor_at(BLOCK_ID, case["markdown"], case["start"], case["end"])
+        assert result == anchor(start=case["start"], end=case["end"], **case["expected"])
 
 
 def test_anchor_at_accepts_the_longest_quote() -> None:
@@ -189,3 +201,56 @@ def test_reanchor_survives_random_edits_outside_the_quote() -> None:
         markdown = before + quote + after
         expected = anchor_at(BLOCK_ID, markdown, len(before), len(before) + len(quote))
         assert reanchor(stored, markdown) == expected
+
+
+def test_reanchor_matches_a_plain_search_on_repetitive_text() -> None:
+    # Text from a two-letter alphabet repeats the quote, overlapping, all over
+    # the place. Compare with the rules applied by brute force.
+    rng = random.Random(16)
+
+    def text(low: int, high: int) -> str:
+        return "".join(rng.choice("ab") for _ in range(rng.randint(low, high)))
+
+    def shared(a: str, b: str) -> int:
+        count = 0
+        while count < min(len(a), len(b)) and a[count] == b[count]:
+            count += 1
+        return count
+
+    for _ in range(500):
+        quote = text(1, 8)
+        old_start = rng.randint(0, 20)
+        stored = anchor(
+            start=old_start,
+            end=old_start + len(quote),
+            quote=quote,
+            prefix=text(0, CONTEXT_LENGTH),
+            suffix=text(0, CONTEXT_LENGTH),
+        )
+        markdown = text(0, 80)
+        starts = [
+            i for i in range(len(markdown) - len(quote) + 1) if markdown[i:].startswith(quote)
+        ]
+
+        result = reanchor(stored, markdown)
+
+        if markdown[old_start : old_start + len(quote)] == quote:
+            best: int | None = old_start
+        elif not starts:
+            best = None
+        else:
+            best = min(
+                starts,
+                key=lambda i: (
+                    -shared(markdown[max(0, i - CONTEXT_LENGTH) : i][::-1], stored.prefix[::-1])
+                    - shared(
+                        markdown[i + len(quote) : i + len(quote) + CONTEXT_LENGTH], stored.suffix
+                    ),
+                    abs(i - old_start),
+                    i,
+                ),
+            )
+        if best is None:
+            assert result is None
+        else:
+            assert result == anchor_at(BLOCK_ID, markdown, best, best + len(quote))

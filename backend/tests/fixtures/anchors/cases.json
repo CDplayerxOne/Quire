@@ -1,6 +1,92 @@
 {
-  "about": "How a TextAnchor is found again after its text block's markdown changes. Offsets count Unicode code points, not UTF-16 units or bytes. `anchor` is what was stored; `markdown` is the block's new source; `expected` is the anchor found again (same quote, new offsets, fresh prefix and suffix), or null when it is orphaned.",
-  "cases": [
+  "about": "How a TextAnchor is made from a range of a text block's markdown (`anchor_at`) and found again after the markdown changes (`reanchor`). Offsets count Unicode code points, not UTF-16 units or bytes, and context is up to 32 code points either side. Whitespace is what Python's str.isspace() accepts. In `anchor_at`, `expected` is the anchor's quote and context, or null when the range is refused. In `reanchor`, `anchor` is what was stored, `markdown` is the block's new source, and `expected` is the anchor found again (same quote, new offsets, fresh prefix and suffix), or null when it is orphaned.",
+  "anchor_at": [
+    {
+      "name": "captures the quote and up to 32 characters either side",
+      "markdown": "Some intro. The quick brown fox jumps over the lazy dog. Then more.",
+      "start": 16,
+      "end": 31,
+      "expected": {"quote": "quick brown fox", "prefix": "Some intro. The ", "suffix": " jumps over the lazy dog. Then m"}
+    },
+    {
+      "name": "context is shorter at the block's edges",
+      "markdown": "cat",
+      "start": 0,
+      "end": 3,
+      "expected": {"quote": "cat", "prefix": "", "suffix": ""}
+    },
+    {
+      "name": "a skin-toned emoji and a combining accent count as two code points each",
+      "markdown": "👍🏽 e\u0301 cat",
+      "start": 6,
+      "end": 9,
+      "expected": {"quote": "cat", "prefix": "👍🏽 e\u0301 ", "suffix": ""}
+    },
+    {
+      "name": "context is cut at 32 code points, not 32 UTF-16 units",
+      "markdown": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 cat 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "start": 34,
+      "end": 37,
+      "expected": {"quote": "cat", "prefix": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 ", "suffix": " 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"}
+    },
+    {
+      "name": "the quote may be an emoji",
+      "markdown": "say 😀 now",
+      "start": 4,
+      "end": 5,
+      "expected": {"quote": "😀", "prefix": "say ", "suffix": " now"}
+    },
+    {
+      "name": "empty range is refused",
+      "markdown": "the cat",
+      "start": 4,
+      "end": 4,
+      "expected": null
+    },
+    {
+      "name": "only whitespace is refused",
+      "markdown": "the  \n\t cat",
+      "start": 3,
+      "end": 8,
+      "expected": null
+    },
+    {
+      "name": "only a no-break space is refused",
+      "markdown": "a\u00a0b",
+      "start": 1,
+      "end": 2,
+      "expected": null
+    },
+    {
+      "name": "negative start is refused",
+      "markdown": "the cat",
+      "start": -1,
+      "end": 3,
+      "expected": null
+    },
+    {
+      "name": "end past the block is refused",
+      "markdown": "the cat",
+      "start": 4,
+      "end": 8,
+      "expected": null
+    },
+    {
+      "name": "end past the block in code points is refused, though not in UTF-16 units",
+      "markdown": "😀 cat",
+      "start": 2,
+      "end": 6,
+      "expected": null
+    },
+    {
+      "name": "reversed range is refused",
+      "markdown": "the cat",
+      "start": 7,
+      "end": 4,
+      "expected": null
+    }
+  ],
+  "reanchor": [
     {
       "name": "unchanged",
       "anchor": {"start": 4, "end": 7, "quote": "cat", "prefix": "the ", "suffix": " sat"},
@@ -80,6 +166,24 @@
       "expected": {"start": 1, "end": 3, "prefix": "a", "suffix": ""}
     },
     {
+      "name": "a quote that repeats itself is found at every overlap",
+      "anchor": {"start": 3, "end": 7, "quote": "abab", "prefix": "zz", "suffix": "zz"},
+      "markdown": "abababab",
+      "expected": {"start": 2, "end": 6, "prefix": "ab", "suffix": "ab"}
+    },
+    {
+      "name": "a quote that repeats itself is found again after a break in the run",
+      "anchor": {"start": 6, "end": 10, "quote": "abab", "prefix": "zz", "suffix": "zz"},
+      "markdown": "abababXabab",
+      "expected": {"start": 7, "end": 11, "prefix": "abababX", "suffix": ""}
+    },
+    {
+      "name": "a quote that overlaps itself only in part is found at each start",
+      "anchor": {"start": 5, "end": 11, "quote": "aabaaa", "prefix": "zz", "suffix": "zz"},
+      "markdown": "aabaaabaaa",
+      "expected": {"start": 4, "end": 10, "prefix": "aaba", "suffix": ""}
+    },
+    {
       "name": "quote at the very start",
       "anchor": {"start": 0, "end": 3, "quote": "cat", "prefix": "", "suffix": " sat"},
       "markdown": "the cat sat",
@@ -96,6 +200,18 @@
       "anchor": {"start": 2, "end": 5, "quote": "cat", "prefix": "😀 ", "suffix": ""},
       "markdown": "😀😀 cat",
       "expected": {"start": 3, "end": 6, "prefix": "😀😀 ", "suffix": ""}
+    },
+    {
+      "name": "context is scored in code points",
+      "anchor": {"start": 2, "end": 5, "quote": "cat", "prefix": "x😀😀", "suffix": "abcd"},
+      "markdown": "y😀😀cat. Zcatabce",
+      "expected": {"start": 9, "end": 12, "prefix": "y😀😀cat. Z", "suffix": "abce"}
+    },
+    {
+      "name": "fresh context is cut at 32 code points",
+      "anchor": {"start": 0, "end": 3, "quote": "cat", "prefix": "", "suffix": ""},
+      "markdown": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 cat",
+      "expected": {"start": 34, "end": 37, "prefix": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 ", "suffix": ""}
     }
   ]
 }
