@@ -91,7 +91,7 @@ To see the sign-in page, run `npm run dev` and open [http://localhost:3000/sign-
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Available scripts:
+Open [http://localhost:3000](http://localhost:3000). Once signed in, save your Claude API key at [http://localhost:3000/settings](http://localhost:3000/settings) (linked from the home page); it needs the backend running. Available scripts:
 
 ```text
 npm run dev        Start the development server
