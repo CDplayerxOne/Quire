@@ -6,6 +6,7 @@ port can be held to the same behaviour.
 
 import json
 import random
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.anchors import CONTEXT_LENGTH, MAX_QUOTE, TextAnchor
-from app.schemas.docs import ImageBlock, TextBlock, WidgetBlock
+from app.schemas.docs import MAX_MARKDOWN, ImageBlock, TextBlock, WidgetBlock
 from app.services.anchors import (
     AnchorRangeError,
     anchor_at,
@@ -259,3 +260,18 @@ def test_reanchor_matches_a_plain_search_on_repetitive_text() -> None:
             assert result is None
         else:
             assert result == anchor_at(BLOCK_ID, markdown, best, best + len(quote))
+
+
+def test_reanchor_is_quick_when_a_long_quote_repeats_through_a_full_block() -> None:
+    # The worst case for re-finding: the longest quote, overlapping itself at
+    # every position of the largest block, and not at its old offsets.
+    stored = anchor(start=0, end=MAX_QUOTE, quote="a" * MAX_QUOTE, suffix="b")
+    markdown = "c" + "a" * (MAX_MARKDOWN - 1)
+
+    began = time.perf_counter()
+    result = reanchor(stored, markdown)
+    elapsed = time.perf_counter() - began
+
+    assert result is not None
+    assert result.start == 1
+    assert elapsed < 1.0

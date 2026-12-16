@@ -178,6 +178,8 @@ A `TextAnchor` is:
 
 There's no fuzzy matching: if the quote itself was edited or deleted, `reanchor` returns `None` and whatever owns the anchor (a thread, later) is orphaned (SPEC [§3](../docs/SPEC.md#ask-margin-threads-the-ai-that-explains)). `reanchor_in_blocks(anchor, blocks)` also returns `None` when the block is gone or isn't a text block. The cases in `tests/fixtures/anchors/cases.json` pin how anchors are made (`anchor_at`) and found again (`reanchor`); a TypeScript port in the browser must pass them too, converting its UTF-16 offsets to code points and cutting context at 32 code points, never between the two UTF-16 halves of one code point. "Only whitespace" means what Python's `str.isspace()` accepts, which differs from JavaScript's `trim()` for a few rare characters.
 
+Re-finding takes time linear in the block's length plus the number of places the quote occurs, even when the quote overlaps itself throughout a full-size block (the worst case takes about a tenth of a second).
+
 ## Migrations
 
 To create a new migration after changing a model:

@@ -12,8 +12,9 @@ Finding again, in order:
    (read backwards) and suffix (read forwards) for the most characters.
 4. On a tie, prefer the one nearest the old start, then the earliest.
 
-The result has the new offsets and fresh prefix and suffix. Scoring costs
-O(occurrences × 32) on top of searching the markdown for the quote.
+The result has the new offsets and fresh prefix and suffix. Searching costs
+O(len(markdown) + len(quote)), even when the quote overlaps itself throughout
+the block, and scoring O(occurrences × 32).
 """
 
 import uuid
@@ -80,22 +81,56 @@ def _anchor(block_id: uuid.UUID, markdown: str, start: int, end: int) -> TextAnc
 
 
 def _occurrences(text: str, quote: str) -> Iterator[int]:
+    """Every start of `quote` in `text`, overlapping ones included.
+
+    Searching again from each start + 1 would cost O(occurrences × len(quote))
+    when the quote overlaps itself ("aaaa" in a long run of "a"). Instead use
+    the quote's smallest period p. Two occurrences d apart, with d shorter than
+    the quote, make d a period of the quote, so the next one starts p or more
+    after this one. It starts exactly p after when the p characters following
+    this one continue the quote's pattern; otherwise search from p + 1 after.
+    """
     start = text.find(quote)
+    if start == -1:
+        return
+    period = _smallest_period(quote)
+    carry_on = quote[len(quote) - period :]
     while start != -1:
         yield start
-        start = text.find(quote, start + 1)
+        if text.startswith(carry_on, start + len(quote)):
+            start += period
+        else:
+            start = text.find(quote, start + period + 1)
+
+
+def _smallest_period(text: str) -> int:
+    """The smallest p > 0 with text[i] == text[i + p] throughout (KMP failure function)."""
+    border = [0] * len(text)
+    for i in range(1, len(text)):
+        k = border[i - 1]
+        while k and text[i] != text[k]:
+            k = border[k - 1]
+        border[i] = k + 1 if text[i] == text[k] else k
+    return len(text) - border[-1]
 
 
 def _shared_prefix(text: str, context: str) -> int:
     """How many characters `text` and `context` share from their starts."""
-    count = 0
-    for a, b in zip(text, context, strict=False):
-        if a != b:
-            break
+    length = min(len(text), len(context))
+    if text[:length] == context[:length]:
+        return length
+    count = 0  # They differ somewhere within `length`, so this loop stops.
+    while text[count] == context[count]:
         count += 1
     return count
 
 
 def _shared_suffix(text: str, context: str) -> int:
     """How many characters `text` and `context` share from their ends."""
-    return _shared_prefix(text[::-1], context[::-1])
+    length = min(len(text), len(context))
+    if text[len(text) - length :] == context[len(context) - length :]:
+        return length
+    count = 0
+    while text[-1 - count] == context[-1 - count]:
+        count += 1
+    return count
