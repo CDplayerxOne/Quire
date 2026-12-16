@@ -109,4 +109,27 @@ describe("apiFetch", () => {
     expect(error).not.toBeInstanceOf(ApiError);
     expect(error).toHaveProperty("name", "AbortError");
   });
+
+  it.each([
+    ["/docs/../../auth/sign-out"],
+    ["/docs/%2e%2e/%2E%2E/auth/token"],
+    ["/docs/x/..\\..\\..\\auth\\sign-out"],
+    ["docs"],
+    ["@evil.example/me"],
+  ])("refuses a path that leaves /api/backend, without sending it: %s", async (path) => {
+    const sent: string[] = [];
+    const record = ({ request }: { request: Request }) => {
+      sent.push(request.url);
+    };
+    server.events.on("request:start", record);
+    try {
+      const error = await apiFetch(path, { method: "POST", json: {} }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect(error).not.toBeInstanceOf(ApiError);
+      expect(sent).toEqual([]);
+    } finally {
+      server.events.removeListener("request:start", record);
+    }
+  });
 });

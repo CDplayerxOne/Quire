@@ -55,9 +55,11 @@ Better Auth keeps its data in `auth_user`, `auth_session`, `auth_account`, `auth
 Browser code calls the API through Next.js, never FastAPI directly. `apiFetch` in `src/lib/api.ts` requests `/api/backend/<path>` on the app's own origin; the route handler in `src/app/api/backend/[...path]/route.ts` (logic in `src/lib/backend-proxy.ts`) then:
 
 - answers 401 `{"detail": "Your session ended. Sign in again."}` without calling the backend when nobody is signed in;
+- refuses with 403 a POST, PUT, PATCH or DELETE that a browser sent from another site (`Sec-Fetch-Site` other than `same-origin`, or an `Origin` that isn't this host), so another site can't write as the user;
 - forwards only paths under `me`, `workspaces` and `docs` (anything else, including the legacy `files`, `chats` and `messages`, is a 404), refusing empty, `.` and `..` segments and encoded slashes;
 - gets a fresh API token with `getApiToken()` for every request and sends it to `API_URL` as `Authorization: Bearer <token>`, with the method, query string, body, `content-type` and `accept`, and nothing else from the browser (no cookies);
-- passes back the status, the body and the content type only (no `Set-Cookie`), or 502 `{"detail": "Couldn't reach Quire's server. Try again."}` when the backend can't be reached within 30 seconds.
+- passes back the status, the body and the content type only (no `Set-Cookie`), or 502 `{"detail": "Couldn't reach Quire's server. Try again."}` when the backend can't be reached within 30 seconds or answers with a redirect;
+- marks every answer `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`, so nothing the backend returns (FastAPI's own Swagger page is at `/docs`) can run as a page on Quire's origin.
 
 ```ts
 import { ApiError, apiFetch } from "@/lib/api";
@@ -66,7 +68,7 @@ const doc = await apiFetch<DocRead>(`/docs/${id}`);
 await apiFetch(`/docs/${id}`, { method: "PATCH", json: { title, blocks, revision } });
 ```
 
-`apiFetch` returns the parsed JSON (undefined for 204) and throws `ApiError` with `status` and `detail`: FastAPI's message when it's a plain string, which can be shown as-is, otherwise null. A network failure is `status` 0. Use it from TanStack Query hooks; to reach a new backend router, add its first path segment to the list in `backend-proxy.ts`.
+`apiFetch` returns the parsed JSON (undefined for 204) and throws `ApiError` with `status` and `detail`: FastAPI's message when it's a plain string, which can be shown as-is, otherwise null. A network failure is `status` 0. Encode ids you put in a path with `encodeURIComponent`; a path that resolves outside `/api/backend/` (for example through `..`) throws a `TypeError` before anything is sent. Use it from TanStack Query hooks; to reach a new backend router, add its first path segment to the list in `backend-proxy.ts`.
 
 #### Tokens
 

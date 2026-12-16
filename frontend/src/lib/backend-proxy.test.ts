@@ -224,6 +224,88 @@ describe("proxyToBackend", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["another site", { "sec-fetch-site": "cross-site" }],
+    ["a sibling subdomain", { "sec-fetch-site": "same-site" }],
+    ["an origin other than this host", { origin: "https://evil.example", host: "localhost:3000" }],
+    ["a malformed origin", { origin: "null", host: "localhost:3000" }],
+  ])("refuses a write sent from %s", async (_from, headers) => {
+    const { deps, fetchMock, getToken } = setup();
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      const response = await proxyToBackend(
+        browserRequest("/workspaces", { method, body: '{"name":"Home"}', headers }),
+        ["workspaces"],
+        deps,
+      );
+      expect(response.status).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Quire's own pages", { "sec-fetch-site": "same-origin", origin: "http://localhost:3000" }],
+    ["a browser without Sec-Fetch-Site, same host", { origin: "https://quire.example", host: "quire.example" }],
+    ["behind a proxy that sets X-Forwarded-Host", { origin: "https://quire.example", host: "10.0.0.5:3000", "x-forwarded-host": "quire.example" }],
+    ["a client that sends no origin at all", {}],
+  ])("accepts a write from %s", async (_from, headers) => {
+    const { deps, fetchMock } = setup();
+    const response = await proxyToBackend(
+      browserRequest("/workspaces", { method: "POST", body: '{"name":"Home"}', headers }),
+      ["workspaces"],
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("still serves a GET reached by following a link from another site", async () => {
+    const { deps, fetchMock } = setup();
+    const response = await proxyToBackend(
+      browserRequest("/me", { headers: { "sec-fetch-site": "cross-site" } }),
+      ["me"],
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("serves backend responses inert and uncached on Quire's origin", async () => {
+    // FastAPI's own Swagger page lives at /docs, under an allowed root: it must
+    // never run scripts (or be cached) as if it were one of Quire's pages.
+    const { deps } = setup({
+      fetch: vi.fn<typeof fetch>(
+        async () =>
+          new Response("<script src=https://cdn.example/x.js></script>", {
+            headers: { "content-type": "text/html; charset=utf-8" },
+          }),
+      ),
+    });
+    const response = await proxyToBackend(browserRequest("/docs"), ["docs"], deps);
+
+    const csp = response.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("sandbox");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("doesn't follow a redirect from the backend", async () => {
+    // Mirrors fetch: with redirect "error" a 3xx rejects; otherwise it's followed.
+    const { deps } = setup({
+      fetch: vi.fn<typeof fetch>(async (_input, init) => {
+        if (init?.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+        return Response.json({ from: "wherever the redirect pointed" });
+      }),
+    });
+    const response = await proxyToBackend(browserRequest("/me"), ["me"], deps);
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ detail: "Couldn't reach Quire's server. Try again." });
+  });
+
   it("answers 502 with a plain message when the backend is down", async () => {
     const { deps } = setup({
       fetch: vi.fn<typeof fetch>(async () => {
