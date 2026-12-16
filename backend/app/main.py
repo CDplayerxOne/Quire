@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import chats, files, me, messages, workspaces
+from .routers import chats, docs, files, me, messages, workspaces
 
 app = FastAPI(title="Rezero API", version="0.1.0")
 
@@ -10,6 +10,7 @@ app.include_router(workspaces.router, tags=["workspaces"])
 app.include_router(files.router, tags=["files"])
 app.include_router(chats.router, tags=["chats"])
 app.include_router(messages.router, tags=["messages"])
+app.include_router(docs.router)
 
 app.add_middleware(
     CORSMiddleware,
