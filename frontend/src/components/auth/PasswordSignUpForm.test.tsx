@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ vi.mock("@/lib/auth-client", () => ({ authClient: { signUp: { email: vi.fn() } }
 
 const signUpEmail = vi.mocked(authClient.signUp.email);
 const replace = vi.fn();
+const USERNAME_RULES = "Use 3 to 30 letters, numbers, underscores or dots for your username.";
 
 beforeEach(() => {
   signUpEmail.mockReset();
@@ -74,25 +75,81 @@ describe("PasswordSignUpForm", () => {
   });
 
   it.each([
-    [{ status: 400, code: "USERNAME_IS_ALREADY_TAKEN" }, "That username is taken. Try another."],
     [
-      { status: 400, code: "USERNAME_TOO_SHORT" },
-      "Use 3 to 30 letters, numbers, underscores or dots for your username.",
+      { status: 400, code: "USERNAME_IS_ALREADY_TAKEN" },
+      "Username",
+      "That username is taken. Try another.",
+    ],
+    [{ status: 400, code: "USERNAME_TOO_SHORT" }, "Username", USERNAME_RULES],
+    [{ status: 400, code: "INVALID_USERNAME" }, "Username", USERNAME_RULES],
+    [
+      { status: 400, code: "PASSWORD_TOO_SHORT" },
+      "Password",
+      "Use at least 8 characters for your password.",
     ],
     [
-      { status: 400, code: "INVALID_USERNAME" },
-      "Use 3 to 30 letters, numbers, underscores or dots for your username.",
+      { status: 400, code: "PASSWORD_TOO_LONG" },
+      "Password",
+      "Use at most 128 characters for your password.",
     ],
-    [{ status: 400, code: "PASSWORD_TOO_SHORT" }, "Use at least 8 characters for your password."],
-    [{ status: 400, code: "PASSWORD_TOO_LONG" }, "Use at most 128 characters for your password."],
-    [{ status: 400, code: "INVALID_EMAIL" }, "Enter an email address, like name@example.com."],
+    [
+      { status: 400, code: "INVALID_EMAIL" },
+      "Email",
+      "Enter an email address, like name@example.com.",
+    ],
     [
       { status: 422, code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" },
+      "Email",
       "There's already an account with that email. Sign in instead, or use another email.",
     ],
+  ])(
+    "explains a refused sign-up (%o) once, as the %s field's description",
+    async (error, label, message) => {
+      signUpEmail.mockResolvedValue({ data: null, error } as never);
+      render(<PasswordSignUpForm callbackURL="/" />);
+
+      await fillAndSubmit();
+
+      const field = screen.getByLabelText(label);
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field).toHaveAccessibleDescription(expect.stringContaining(message));
+      // Focus reads the message as the field's description; a live region as
+      // well would read it a second time.
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Create account" })).toBeEnabled();
+      expect(replace).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reads the message even when the field to fix submitted the form with Enter", async () => {
+    // Enter submits from the password field, so focus never leaves it. Focusing it
+    // again would do nothing, and with no live region nothing would be read.
+    signUpEmail.mockResolvedValue({
+      data: null,
+      error: { status: 400, code: "PASSWORD_TOO_SHORT" },
+    } as never);
+    render(<PasswordSignUpForm callbackURL="/" />);
+    await userEvent.type(screen.getByLabelText("Username"), "Ada_L");
+    await userEvent.type(screen.getByLabelText("Email"), "ada@example.com");
+    const password = screen.getByLabelText("Password");
+    await userEvent.type(password, "short");
+    const focused = vi.fn();
+    password.addEventListener("focus", focused);
+
+    await userEvent.keyboard("{Enter}");
+
+    await screen.findByText("Use at least 8 characters for your password.");
+    await waitFor(() => expect(focused).toHaveBeenCalled());
+    expect(password).toHaveFocus();
+    expect(password).toHaveAccessibleDescription(
+      expect.stringContaining("Use at least 8 characters for your password."),
+    );
+  });
+
+  it.each([
     [{ status: 429 }, "Too many tries. Wait a minute, then try again."],
     [{ status: 500 }, "Couldn't create your account. Check your connection and try again."],
-  ])("explains a refused sign-up (%o)", async (error, message) => {
+  ])("explains a refused sign-up (%o) as an alert", async (error, message) => {
     signUpEmail.mockResolvedValue({ data: null, error } as never);
     render(<PasswordSignUpForm callbackURL="/" />);
 
@@ -115,14 +172,21 @@ describe("PasswordSignUpForm", () => {
 
     await fillAndSubmit();
 
-    const alert = await screen.findByRole("alert");
-    const message = alert.textContent ?? "";
     const field = screen.getByLabelText(label);
-    expect(alert.querySelector("svg.lucide-circle-alert")).toHaveAttribute("aria-hidden", "true");
+    await waitFor(() => expect(field).toHaveFocus());
+    // The field's description starts with the message about it.
+    const messageId = field.getAttribute("aria-describedby")?.split(" ")[0] ?? "";
+    const messageEl = document.getElementById(messageId);
+    if (!messageEl) throw new Error("The field isn't described by a message");
+    const message = messageEl.textContent ?? "";
+    expect(messageEl.querySelector("svg.lucide-circle-alert")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
     // The message sits under the field it's about.
-    expect(field.compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(field.compareDocumentPosition(messageEl)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(
-      alert.compareDocumentPosition(screen.getByRole("button", { name: "Create account" })),
+      messageEl.compareDocumentPosition(screen.getByRole("button", { name: "Create account" })),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toHaveAccessibleDescription(expect.stringContaining(message));
