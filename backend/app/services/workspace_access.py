@@ -48,12 +48,14 @@ def owned_doc(session: Session, user_id: int, doc_id: uuid.UUID) -> tuple[Doc, W
 
 
 def owned_stacks_source(
-    session: Session, user_id: int, source_id: uuid.UUID
+    session: Session, user_id: int, source_id: uuid.UUID, *, for_update: bool
 ) -> tuple[StacksSource, Workspace]:
     row = session.exec(
         select(StacksSource, Workspace)
         .join(Workspace, Workspace.id == StacksSource.workspace_id)  # type: ignore[arg-type]
         .where(StacksSource.public_id == source_id, Workspace.user_id == user_id)
+        # Coordinate readers and writers on this source, not the whole workspace.
+        .with_for_update(read=not for_update, of=StacksSource)
     ).first()
     if row is None:
         raise StacksSourceNotFoundError

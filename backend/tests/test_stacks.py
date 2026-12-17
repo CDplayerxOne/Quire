@@ -1,5 +1,6 @@
 """Stacks sources and their chunks, through the HTTP API (needs a migrated Postgres)."""
 
+import hashlib
 import uuid
 from collections.abc import Iterator
 from datetime import datetime
@@ -7,7 +8,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, delete, select
 
 from app.auth import JwksCache, get_jwks_cache
@@ -129,6 +131,79 @@ def test_list_shows_summaries_newest_first(ada: Person) -> None:
         "updated_at",
     }
     assert body[1]["chunk_count"] == 1
+
+
+def test_list_does_not_fetch_source_bodies(ada: Person, db_engine: Engine) -> None:
+    workspace = ada.workspace()
+    add_source(ada, workspace, LONG_TEXT)
+    columns: set[str] = set()
+
+    def observe(_conn: Any, cursor: Any, statement: str, *_: Any) -> None:
+        if cursor.description and "stacks_source" in statement.lower():
+            columns.update(field.name for field in cursor.description)
+
+    event.listen(db_engine, "after_cursor_execute", observe)
+    try:
+        response = ada.request("GET", f"/workspaces/{workspace}/stacks")
+    finally:
+        event.remove(db_engine, "after_cursor_execute", observe)
+    assert response.status_code == 200
+    assert "title" in columns and "text" not in columns
+
+
+@pytest.mark.parametrize("title", [None, "Renamed", "Notes"], ids=["get", "patch", "noop-patch"])
+def test_detail_is_one_revision(ada: Person, db_engine: Engine, title: str | None) -> None:
+    source = add_source(ada, ada.workspace())
+    attempted = False
+
+    def concurrent_edit(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        # At the boundary between reading the source and its chunks, let a second
+        # connection replace the source if it can acquire the row immediately.
+        nonlocal attempted
+        if attempted or "from stacks_chunk" not in statement.lower():
+            return
+        attempted = True
+        replacement = "A concurrent edit."
+        digest = hashlib.sha256(replacement.encode()).hexdigest()
+        try:
+            with db_engine.begin() as writer:
+                row_id = writer.execute(
+                    text("SELECT id FROM stacks_source WHERE public_id=:id FOR UPDATE NOWAIT"),
+                    {"id": source["id"]},
+                ).scalar_one()
+                values = {"id": row_id, "text": replacement, "hash": digest}
+                writer.execute(
+                    text("UPDATE stacks_source SET text=:text, content_hash=:hash WHERE id=:id"),
+                    values,
+                )
+                writer.execute(
+                    text(
+                        'UPDATE stacks_chunk SET text=:text, "end"=:end, content_hash=:hash '
+                        "WHERE source_id=:id"
+                    ),
+                    {**values, "end": len(replacement)},
+                )
+        except OperationalError as error:
+            if getattr(error.orig, "sqlstate", None) != "55P03":  # lock_not_available
+                raise
+
+    event.listen(db_engine, "before_cursor_execute", concurrent_edit)
+    try:
+        path = f"/stacks/{source['id']}"
+        response = (
+            ada.request("GET", path)
+            if title is None
+            else ada.request("PATCH", path, {"title": title})
+        )
+    finally:
+        event.remove(db_engine, "before_cursor_execute", concurrent_edit)
+
+    assert attempted
+    assert response.status_code == 200
+    detail = response.json()
+    assert detail["title"] == (title or source["title"])
+    assert detail["chunks"] == source["chunks"]
+    assert detail["text"] == source["text"]
 
 
 def test_list_only_shows_the_workspaces_sources(ada: Person) -> None:

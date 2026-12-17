@@ -35,10 +35,10 @@ def _workspace(session: SessionDep, user_id: int, workspace_id: uuid.UUID) -> Wo
 
 
 def _source(
-    session: SessionDep, user_id: int, source_id: uuid.UUID
+    session: SessionDep, user_id: int, source_id: uuid.UUID, *, for_update: bool
 ) -> tuple[StacksSource, Workspace]:
     try:
-        return owned_stacks_source(session, user_id, source_id)
+        return owned_stacks_source(session, user_id, source_id, for_update=for_update)
     except StacksSourceNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found") from error
 
@@ -63,22 +63,19 @@ def add_source(
 
 @router.get("/stacks/{source_id}", response_model=StacksSourceRead)
 def get_source(source_id: uuid.UUID, session: SessionDep, user_id: UserId) -> StacksSourceRead:
-    return stacks.read_source(session, *_source(session, user_id, source_id))
+    return stacks.read_source(session, *_source(session, user_id, source_id, for_update=False))
 
 
 @router.patch("/stacks/{source_id}", response_model=StacksSourceRead)
 def update_source(
     source_id: uuid.UUID, body: StacksSourceUpdate, session: SessionDep, user_id: UserId
 ) -> StacksSourceRead:
-    source, workspace = _source(session, user_id, source_id)
-    try:
-        return stacks.update_source(session, source, workspace, body)
-    except StacksSourceNotFoundError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found") from error
+    source, workspace = _source(session, user_id, source_id, for_update=True)
+    return stacks.update_source(session, source, workspace, body)
 
 
 @router.delete("/stacks/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_source(source_id: uuid.UUID, session: SessionDep, user_id: UserId) -> Response:
-    source, _ = _source(session, user_id, source_id)
+    source, _ = _source(session, user_id, source_id, for_update=True)
     stacks.delete_source(session, source)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

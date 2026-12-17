@@ -15,7 +15,6 @@ from ..schemas.stacks import (
     StacksSourceUpdate,
 )
 from .stacks_chunks import ChunkSpan, split_into_chunks
-from .workspace_access import StacksSourceNotFoundError
 
 
 def _sha256(text: str) -> str:
@@ -80,22 +79,19 @@ def list_sources(session: Session, workspace: Workspace) -> list[StacksSourceSum
         .scalar_subquery()
     )
     rows = session.exec(
-        select(StacksSource, chunk_count)
+        select(
+            col(StacksSource.public_id).label("id"),
+            StacksSource.kind,
+            StacksSource.title,
+            StacksSource.content_hash,
+            chunk_count.label("chunk_count"),
+            StacksSource.created_at,
+            StacksSource.updated_at,
+        )
         .where(StacksSource.workspace_id == workspace.id)
         .order_by(col(StacksSource.updated_at).desc(), col(StacksSource.id).desc())
-    ).all()
-    return [
-        StacksSourceSummary(
-            id=source.public_id,
-            kind=source.kind,
-            title=source.title,
-            content_hash=source.content_hash,
-            chunk_count=count,
-            created_at=source.created_at,  # type: ignore[arg-type]
-            updated_at=source.updated_at,  # type: ignore[arg-type]
-        )
-        for source, count in rows
-    ]
+    ).mappings()
+    return [StacksSourceSummary.model_validate(row) for row in rows]
 
 
 def add_source(
@@ -112,9 +108,10 @@ def add_source(
     session.add(source)
     session.flush()
     session.add_all(_new_chunk(source, span) for span in split_into_chunks(body.text))
+    session.flush()
+    result = read_source(session, source, workspace)
     session.commit()
-    session.refresh(source)
-    return _read(source, workspace, _chunks(session, source))
+    return result
 
 
 def read_source(session: Session, source: StacksSource, workspace: Workspace) -> StacksSourceRead:
@@ -161,33 +158,23 @@ def _rechunk(session: Session, source: StacksSource) -> None:
 def update_source(
     session: Session, source: StacksSource, workspace: Workspace, body: StacksSourceUpdate
 ) -> StacksSourceRead:
-    # Lock the row, so two edits of one source re-chunk one after the other.
-    locked = session.exec(
-        select(StacksSource)
-        .where(StacksSource.id == source.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).first()
-    if locked is None:
-        raise StacksSourceNotFoundError
-
     changed = False
-    if body.title is not None and body.title != locked.title:
-        locked.title = body.title
+    if body.title is not None and body.title != source.title:
+        source.title = body.title
         changed = True
-    if body.text is not None and body.text != locked.text:
-        locked.text = body.text
-        locked.content_hash = _sha256(body.text)
-        _rechunk(session, locked)
+    if body.text is not None and body.text != source.text:
+        source.text = body.text
+        source.content_hash = _sha256(body.text)
+        _rechunk(session, source)
         changed = True
     if changed:
-        locked.updated_at = func.now()  # type: ignore[assignment]
-        session.add(locked)
-        session.commit()
-        session.refresh(locked)
-    else:
-        session.rollback()
-    return _read(locked, workspace, _chunks(session, locked))
+        source.updated_at = func.now()  # type: ignore[assignment]
+        session.add(source)
+        session.flush()
+    # Materialize the response before releasing the row lock, even for a no-op.
+    result = read_source(session, source, workspace)
+    session.commit()
+    return result
 
 
 def delete_source(session: Session, source: StacksSource) -> None:
