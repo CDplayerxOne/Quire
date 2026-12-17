@@ -23,7 +23,7 @@ Status: **concept locked, pre-implementation.** Decisions below were agreed on 2
 The top-level container. It holds Docs, Stacks, members, the theme and settings.
 
 Navigation (see §11 for the visual design):
-- **Left icon rail:** the logo at the top, **Docs** and **Stacks** centered vertically, the account at the bottom. (Studio is no longer a tab; see Threads.)
+- **Left icon rail:** the logo at the top, **Docs** and **Stacks** centered vertically, the account at the bottom. The account button opens Settings and Sign out; either asks before discarding unsaved document edits. (Studio is no longer a tab; see Threads.)
 - **No doc sidebar.** A top bar always shows the workspace name and a **New doc** button.
 - **Doc dial:** hovering the Docs icon opens a circular dial around the icon. Turn it with the scroll wheel, click a title to open that doc, and type to filter the list. On phones you tap to open it and swipe to turn it.
 - **Section markers:** a small list of markers to the left of the reading column shows where you are in the doc and lets you jump to any section.

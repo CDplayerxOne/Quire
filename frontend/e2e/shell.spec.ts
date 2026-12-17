@@ -141,3 +141,25 @@ test.describe("App shell with reduced motion", () => {
     }
   });
 });
+
+for (const theme of ["dark", "light"] as const) {
+  test(`the account disclosure is reachable and stays on screen in ${theme}`, async ({ page }) => {
+    await page.goto("/dev/shell");
+    if (theme === "light") await useLightTheme(page);
+    const account = page.getByRole("button", { name: "Account" });
+    await account.focus();
+    await page.keyboard.press("Enter");
+    const settings = page.getByRole("link", { name: "Settings" });
+    await page.keyboard.press("Tab");
+    await expect(settings).toBeFocused();
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    const signOut = page.getByRole("button", { name: "Sign out" });
+    await expect(signOut).toBeInViewport({ ratio: 1 });
+    for (const target of [account, settings, signOut]) {
+      expect((await box(page, target)).height).toBeGreaterThanOrEqual(44);
+    }
+    await page.keyboard.press("Escape");
+    await expect(account).toBeFocused();
+    await expect(settings).toBeHidden();
+  });
+}

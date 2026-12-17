@@ -1,10 +1,10 @@
 import { CircleUser } from "lucide-react";
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentPropsWithRef } from "react";
 
 import { cn } from "@/lib/utils";
 
 export interface AccountButtonProps extends Omit<
-  ButtonHTMLAttributes<HTMLButtonElement>,
+  ComponentPropsWithRef<"button">,
   "children" | "aria-label"
 > {
   /** The signed-in person's name. Without one, a generic account icon shows. */

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { AccountButton } from "@/components/shell/AccountButton";
+import { AccountMenu } from "@/components/shell/AccountMenu";
 import { AppShell } from "@/components/shell/AppShell";
 import { Rail } from "@/components/shell/Rail";
 import { TopBar } from "@/components/shell/TopBar";
@@ -34,7 +34,7 @@ export default function ShellPreviewPage() {
           active="docs"
           docsHref={PREVIEW_HREF}
           stacksHref={PREVIEW_HREF}
-          account={<AccountButton name="Preview user" />}
+          account={<AccountMenu name="Preview user" />}
         />
       }
       topBar={<TopBar workspace={workspaces[0]} workspaces={workspaces} location="Shell preview" />}

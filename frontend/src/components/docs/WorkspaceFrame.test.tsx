@@ -7,6 +7,8 @@ import { createLinkRouter } from "@/test/link-router";
 
 import { WorkspaceFrame } from "./WorkspaceFrame";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 const workspaces = [
   { id: "w1", name: "Course notes" },
   { id: "w 2", name: "Side project" },
