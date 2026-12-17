@@ -222,7 +222,8 @@ function LoadedDoc({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [editing]);
 
-  // Leaving with unsaved edits asks first.
+  // Closing or reloading the tab with unsaved edits gets the browser's warning;
+  // the frame's own links ask through unsavedChanges below.
   useEffect(() => {
     if (!dirty) return;
     function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -273,6 +274,7 @@ function LoadedDoc({
       actions={actions}
       onNewDoc={() => newDoc.mutate()}
       newDocPending={newDoc.isPending}
+      unsavedChanges={dirty}
     >
       <Column>
         {newDoc.isError && <NewDocError error={newDoc.error} next={docHref(doc.id)} />}
