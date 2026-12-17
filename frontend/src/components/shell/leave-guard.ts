@@ -11,3 +11,13 @@ export type CanLeave = () => boolean;
 export function confirmLeave(unsaved: boolean): boolean {
   return !unsaved || window.confirm(LEAVE_MESSAGE);
 }
+
+/**
+ * A `Link` onNavigate that stays put when canLeave says no. Next runs it only
+ * for a plain same-origin click, never for a click that opens a new tab.
+ */
+export function guardNavigation(canLeave?: CanLeave) {
+  return (event: { preventDefault: () => void }) => {
+    if (canLeave && !canLeave()) event.preventDefault();
+  };
+}

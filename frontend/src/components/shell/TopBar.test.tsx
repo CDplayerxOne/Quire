@@ -2,6 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { createLinkRouter } from "@/test/link-router";
+
 import { TopBar } from "./TopBar";
 
 const workspace = { id: "1", name: "Preview workspace" };
@@ -77,5 +79,66 @@ describe("TopBar", () => {
     expect(
       within(screen.getByRole("banner")).getByRole("button", { name: "Publish" }),
     ).toBeInTheDocument();
+  });
+
+  describe("leaving", () => {
+    it("New doc asks first and does nothing when refused", async () => {
+      const onNewDoc = vi.fn();
+      const canLeave = vi.fn(() => false);
+      render(
+        <TopBar
+          workspace={workspace}
+          workspaces={workspaces}
+          onNewDoc={onNewDoc}
+          canLeave={canLeave}
+        />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+      expect(canLeave).toHaveBeenCalledTimes(1);
+      expect(onNewDoc).not.toHaveBeenCalled();
+    });
+
+    it("New doc runs onNewDoc when allowed", async () => {
+      const onNewDoc = vi.fn();
+      render(
+        <TopBar
+          workspace={workspace}
+          workspaces={workspaces}
+          onNewDoc={onNewDoc}
+          canLeave={() => true}
+        />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+      expect(onNewDoc).toHaveBeenCalledTimes(1);
+    });
+
+    it("New doc link asks first", async () => {
+      const router = createLinkRouter();
+      const canLeave = vi.fn(() => false);
+      render(
+        <TopBar
+          workspace={workspace}
+          workspaces={workspaces}
+          newDocHref="/w/1/new"
+          canLeave={canLeave}
+        />,
+        { wrapper: router.wrapper },
+      );
+      await userEvent.click(screen.getByRole("link", { name: "New doc" }));
+      expect(canLeave).toHaveBeenCalledTimes(1);
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("passes canLeave to the workspace switcher", async () => {
+      const router = createLinkRouter();
+      const canLeave = vi.fn(() => false);
+      render(<TopBar workspace={workspace} workspaces={workspaces} canLeave={canLeave} />, {
+        wrapper: router.wrapper,
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Preview workspace" }));
+      await userEvent.click(screen.getByRole("link", { name: "Second workspace" }));
+      expect(canLeave).toHaveBeenCalledTimes(1);
+      expect(router.push).not.toHaveBeenCalled();
+    });
   });
 });

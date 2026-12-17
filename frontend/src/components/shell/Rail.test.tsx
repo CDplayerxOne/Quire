@@ -1,6 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { createLinkRouter } from "@/test/link-router";
 
 import { AccountButton } from "./AccountButton";
 import { Rail } from "./Rail";
@@ -78,5 +80,54 @@ describe("Rail", () => {
   it("renders the account slot inside the rail", () => {
     const rail = renderRail();
     expect(within(rail).getByRole("button", { name: "Account" })).toBeInTheDocument();
+  });
+
+  describe("leaving", () => {
+    function renderGuarded(canLeave?: () => boolean) {
+      const router = createLinkRouter();
+      render(
+        <Rail active="docs" docsHref="/w/1/docs" stacksHref="/w/1/stacks" canLeave={canLeave} />,
+        { wrapper: router.wrapper },
+      );
+      return router;
+    }
+
+    it("asks before following Stacks and stays when refused", async () => {
+      const canLeave = vi.fn(() => false);
+      const router = renderGuarded(canLeave);
+      await userEvent.click(screen.getByRole("link", { name: "Stacks" }));
+      expect(canLeave).toHaveBeenCalledTimes(1);
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("follows the link when leaving is fine", async () => {
+      const canLeave = vi.fn(() => true);
+      const router = renderGuarded(canLeave);
+      await userEvent.click(screen.getByRole("link", { name: "Docs" }));
+      expect(canLeave).toHaveBeenCalledTimes(1);
+      expect(router.push.mock.calls[0][0]).toBe("/w/1/docs");
+    });
+
+    // A modified click opens a new tab: nothing on this page is lost.
+    it("doesn't ask for a Ctrl or Cmd click", async () => {
+      const canLeave = vi.fn(() => false);
+      renderGuarded(canLeave);
+      const user = userEvent.setup();
+      const stacks = screen.getByRole("link", { name: "Stacks" });
+      // jsdom can't open a tab; stop the default so it doesn't try.
+      stacks.addEventListener("click", (event) => event.preventDefault());
+      await user.keyboard("{Control>}");
+      await user.click(stacks);
+      await user.keyboard("{/Control}{Meta>}");
+      await user.click(stacks);
+      await user.keyboard("{/Meta}");
+      expect(canLeave).not.toHaveBeenCalled();
+    });
+
+    it("works as before without canLeave", async () => {
+      const router = renderGuarded();
+      await userEvent.click(screen.getByRole("link", { name: "Stacks" }));
+      expect(router.push.mock.calls[0][0]).toBe("/w/1/stacks");
+    });
   });
 });
