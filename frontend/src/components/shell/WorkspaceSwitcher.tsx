@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type FocusEvent } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { guardNavigation, type CanLeave } from "./leave-guard";
+import type { CanLeave } from "./leave-guard";
 
 export interface WorkspaceSummary {
   id: string;
@@ -89,8 +89,13 @@ export function WorkspaceSwitcher({ current, workspaces, canLeave }: WorkspaceSw
               <Link
                 href={workspace.href}
                 aria-current={isCurrent ? "true" : undefined}
-                onClick={() => setOpen(false)}
-                onNavigate={guardNavigation(canLeave)}
+                onNavigate={(event) => {
+                  if (canLeave && !canLeave()) {
+                    event.preventDefault();
+                    return;
+                  }
+                  setOpen(false);
+                }}
                 className={cn(
                   "flex min-h-11 items-center rounded-lg px-3 text-sm transition-colors hover:bg-surface-4",
                   isCurrent ? "bg-accent-surface text-fg" : "text-body",

@@ -249,6 +249,50 @@ test.describe("Doc with unsaved edits", () => {
   });
 });
 
+for (const succeeds of [true, false]) {
+  test(`locks an open draft during New doc and ${succeeds ? "opens the new doc on success" : "preserves the draft on failure"}`, async ({ page }, info) => {
+    test.skip(info.project.name === "phone", "Phones are read-only");
+    await mockApi(page);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let requests = 0;
+    const createdId = "00000000-0000-4000-8000-000000000002";
+    await page.route("**/api/backend/workspaces/w1/docs", async (route) => {
+      requests++;
+      await pending;
+      await route.fulfill(succeeds
+        ? { status: 201, json: { ...DOC, id: createdId } }
+        : { status: 503, json: { detail: "Try again" } });
+    });
+    await page.goto("/dev/doc");
+    await page.getByRole("button", { name: "Edit" }).click();
+    const title = page.getByRole("textbox", { name: "Title" });
+    if (!succeeds) {
+      await title.fill("An unsaved title");
+      page.once("dialog", (dialog) => dialog.accept());
+    }
+    await page.getByRole("button", { name: "New doc" }).click();
+    try {
+      await expect.poll(() => requests).toBe(1);
+      await expect(page.getByRole("button", { name: "Creating doc…" })).toBeDisabled();
+      await expect(title).toBeDisabled();
+      await expect(page.getByRole("textbox", { name: "Text block 1" })).toBeDisabled();
+    } finally {
+      release();
+    }
+    if (succeeds) {
+      // The dev preview mocks the data API, not the destination's auth guard.
+      await expect(page).toHaveURL(new RegExp(`/sign-in\\?callbackURL=.*${createdId}`));
+    } else {
+      await expect(page.getByText("Couldn't create a doc.", { exact: false })).toBeVisible();
+      await expect(title).toHaveValue("An unsaved title");
+      await expect(title).toBeEnabled();
+      await title.fill("Ready to keep editing");
+      await expect(title).toHaveValue("Ready to keep editing");
+    }
+  });
+}
+
 // A tablet: wide enough to edit, with a touch screen. Only the phone project
 // emulates touch, so pointer: coarse applies there.
 test.describe("Doc on a touch tablet", () => {

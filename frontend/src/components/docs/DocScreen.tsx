@@ -130,6 +130,9 @@ function LoadedDoc({
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const newDoc = useNewDoc(current?.id);
+  // Keep the old doc locked until the successful navigation unmounts it.
+  // A failed request unlocks the same draft; it never writes or discards it.
+  const leavingForNewDoc = newDoc.isPending || newDoc.isSuccess;
   const titleRef = useRef<HTMLInputElement>(null);
 
   const [editing, setEditing] = useState(startEditing);
@@ -179,7 +182,7 @@ function LoadedDoc({
   function saveDraft(then?: () => void) {
     // One save at a time: a second would carry the same revision and be refused
     // as a conflict once the first lands.
-    if (save.isPending) return;
+    if (save.isPending || leavingForNewDoc) return;
     if (!draft.title.trim()) {
       setTitleError("Give the doc a title.");
       titleRef.current?.focus();
@@ -191,7 +194,7 @@ function LoadedDoc({
 
   function toggleEdit() {
     // While a save runs, Edit waits for it: pressing it again sends nothing.
-    if (save.isPending) return;
+    if (save.isPending || leavingForNewDoc) return;
     if (!editing) startEdit();
     else if (dirty) saveDraft(stopEdit);
     else stopEdit();
@@ -245,7 +248,7 @@ function LoadedDoc({
           <Button
             type="button"
             variant="secondary"
-            disabled={!dirty || save.isPending}
+            disabled={!dirty || save.isPending || leavingForNewDoc}
             onClick={() => saveDraft()}
           >
             Save
@@ -256,6 +259,7 @@ function LoadedDoc({
         type="button"
         variant={editing ? "primary" : "secondary"}
         aria-pressed={editing}
+        disabled={leavingForNewDoc}
         // Phones are read-only (SPEC §4).
         className="max-sm:hidden"
         onClick={toggleEdit}
@@ -273,7 +277,7 @@ function LoadedDoc({
       location={doc.title}
       actions={actions}
       onNewDoc={() => newDoc.mutate()}
-      newDocPending={newDoc.isPending}
+      newDocPending={leavingForNewDoc}
       unsavedChanges={dirty}
     >
       <Column>
@@ -290,12 +294,14 @@ function LoadedDoc({
           <>
             {/* The title is a field while editing; it's still the page's heading. */}
             <h1 className="sr-only">{doc.title}</h1>
-            <DocEditor
-              draft={draft}
-              onChange={setDraft}
-              titleError={titleError}
-              titleRef={titleRef}
-            />
+            <fieldset className="min-w-0" disabled={leavingForNewDoc}>
+              <DocEditor
+                draft={draft}
+                onChange={setDraft}
+                titleError={titleError}
+                titleRef={titleRef}
+              />
+            </fieldset>
           </>
         ) : (
           <DocArticle doc={doc} />

@@ -138,6 +138,22 @@ describe("WorkspaceSwitcher", () => {
       expect(router.push).not.toHaveBeenCalled();
     });
 
+    it("keeps the selected link focused if keyboard navigation is cancelled", async () => {
+      const user = userEvent.setup();
+      const router = renderGuarded(() => false);
+      const trigger = screen.getByRole("button", { name: "Preview workspace" });
+      trigger.focus();
+      await user.keyboard("{Enter}");
+      await user.tab();
+      await user.tab();
+      const link = screen.getByRole("link", { name: "Second workspace" });
+      expect(link).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      expect(link).toHaveFocus();
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
     it("switches when leaving is fine", async () => {
       const router = renderGuarded(() => true);
       await userEvent.click(screen.getByRole("button", { name: "Preview workspace" }));
