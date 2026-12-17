@@ -2,10 +2,8 @@
 
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import Any
 
-import httpx
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
@@ -22,33 +20,11 @@ from app.services import docs
 from app.services.workspace_access import DocNotFoundError
 
 from .auth_helpers import SETTINGS, FakeJwksEndpoint, SigningKey
+from .people import Person
 
 pytestmark = pytest.mark.integration
 
 STALE = "This doc changed since you opened it. Reload to see the latest version."
-
-
-@dataclass
-class Person:
-    """A signed-in user, talking to the API with their own token."""
-
-    client: TestClient
-    token: str
-
-    def request(self, method: str, path: str, json: Any = None) -> httpx.Response:
-        return self.client.request(
-            method, path, json=json, headers={"Authorization": f"Bearer {self.token}"}
-        )
-
-    def workspace(self, name: str = "Research") -> str:
-        response = self.request("POST", "/workspaces", {"name": name})
-        assert response.status_code == 200, response.text
-        return str(response.json()["public_id"])
-
-    def create_doc(self, workspace: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        response = self.request("POST", f"/workspaces/{workspace}/docs", body or {"title": "Notes"})
-        assert response.status_code == 201, response.text
-        return dict(response.json())
 
 
 @pytest.fixture
