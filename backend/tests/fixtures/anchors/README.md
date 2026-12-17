@@ -1,0 +1,1 @@
+`cases.json` pins how anchors are made from a range of a text block and found again after edits (`app/services/anchors.py`, tested by `tests/test_anchors.py`); a TypeScript port must pass the same cases, counting offsets and context in code points.
