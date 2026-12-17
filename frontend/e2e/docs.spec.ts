@@ -142,6 +142,113 @@ test.describe("Doc", () => {
 
 });
 
+// Leaving by the frame's own links asks with the browser's confirm while edits
+// are unsaved (DESIGN.md, Edit mode). Phones are read-only, so desktop only.
+test.describe("Doc with unsaved edits", () => {
+  test.beforeEach(({}, testInfo) => {
+    test.skip(testInfo.project.name === "phone", "Phones are read-only");
+  });
+
+  async function editDoc(page: Page) {
+    await page.goto("/dev/doc");
+    await page.getByRole("button", { name: "Edit" }).click();
+    const block = page.getByRole("textbox", { name: "Text block 1" });
+    await block.press("Control+End");
+    await block.pressSequentially(" Edited.");
+    await expect(page.getByRole("status")).toHaveText("Unsaved changes");
+    return block;
+  }
+
+  const LEAVE_MESSAGE = "You have unsaved changes. Leave this doc without saving them?";
+
+  test("asks before leaving by the rail", async ({ page }) => {
+    await mockApi(page);
+    const block = await editDoc(page);
+    const stacks = page.getByRole("link", { name: "Stacks" });
+
+    const messages: string[] = [];
+    page.once("dialog", (dialog) => {
+      messages.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await stacks.click();
+    await expect.poll(() => messages).toEqual([LEAVE_MESSAGE]);
+    await expect(page).toHaveURL(/\/dev\/doc$/);
+    await expect(block).toHaveValue(/ Edited\.$/);
+
+    // Accept every dialog from here: the confirm, and the browser's own
+    // leave warning if the redirect to sign-in ever loads a whole page.
+    const accepted: string[] = [];
+    page.on("dialog", (dialog) => {
+      accepted.push(dialog.type());
+      void dialog.accept();
+    });
+    await stacks.click();
+    await expect(page).not.toHaveURL(/\/dev\/doc/);
+    expect(accepted[0]).toBe("confirm");
+  });
+
+  test("New doc asks first and cancelling sends no POST", async ({ page }) => {
+    await mockApi(page);
+    const posts: string[] = [];
+    await page.route("**/api/backend/workspaces/w1/docs", (route) => {
+      posts.push(route.request().method());
+      return route.fulfill({ status: 201, json: { ...DOC, id: "new1" } });
+    });
+    const block = await editDoc(page);
+
+    let asked = 0;
+    page.once("dialog", (dialog) => {
+      asked += 1;
+      void dialog.dismiss();
+    });
+    await page.getByRole("button", { name: "New doc" }).click();
+    await expect.poll(() => asked).toBe(1);
+    await expect(block).toHaveValue(/ Edited\.$/);
+    await expect(page.getByRole("button", { name: "New doc" })).toBeEnabled();
+    expect(posts).toEqual([]);
+  });
+
+  test("switching workspace asks first", async ({ page }) => {
+    await mockApi(page);
+    await page.route("**/api/backend/workspaces", (route) =>
+      route.fulfill({
+        json: [
+          { id: 1, public_id: "w1", user_id: 1, name: "Preview workspace" },
+          { id: 2, public_id: "w2", user_id: 1, name: "Second workspace" },
+        ],
+      }),
+    );
+    const block = await editDoc(page);
+
+    let asked = 0;
+    page.once("dialog", (dialog) => {
+      asked += 1;
+      void dialog.dismiss();
+    });
+    await page.getByRole("button", { name: "Preview workspace" }).click();
+    await page.getByRole("link", { name: "Second workspace" }).click();
+    await expect.poll(() => asked).toBe(1);
+    await expect(page).toHaveURL(/\/dev\/doc$/);
+    await expect(block).toHaveValue(/ Edited\.$/);
+  });
+
+  test("no question without unsaved edits", async ({ page }) => {
+    await mockApi(page);
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await page.goto("/dev/doc");
+    await page.getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByRole("textbox", { name: "Title" })).toBeVisible();
+    await page.getByRole("link", { name: "Stacks" }).click();
+    await expect(page).not.toHaveURL(/\/dev\/doc/);
+    expect(dialogs).toEqual([]);
+  });
+});
+
 // A tablet: wide enough to edit, with a touch screen. Only the phone project
 // emulates touch, so pointer: coarse applies there.
 test.describe("Doc on a touch tablet", () => {
