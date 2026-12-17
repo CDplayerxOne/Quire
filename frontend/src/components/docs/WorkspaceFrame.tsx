@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { AccountButton } from "@/components/shell/AccountButton";
 import { AppShell } from "@/components/shell/AppShell";
+import { confirmLeave } from "@/components/shell/leave-guard";
 import { Rail } from "@/components/shell/Rail";
 import { TopBar } from "@/components/shell/TopBar";
 
@@ -18,6 +19,8 @@ export interface WorkspaceFrameProps {
   actions?: ReactNode;
   onNewDoc?: () => void;
   newDocPending?: boolean;
+  /** True while the page holds edits that leaving would drop: its links ask first. */
+  unsavedChanges?: boolean;
   children: ReactNode;
 }
 
@@ -33,8 +36,12 @@ export function WorkspaceFrame({
   actions,
   onNewDoc,
   newDocPending,
+  unsavedChanges = false,
   children,
 }: WorkspaceFrameProps) {
+  // Every link and button in the frame that leaves the page asks through this.
+  const canLeave = () => confirmLeave(unsavedChanges);
+
   return (
     <AppShell
       rail={
@@ -43,6 +50,7 @@ export function WorkspaceFrame({
           docsHref={current ? docsHref(current.id) : "/docs"}
           stacksHref="/stacks"
           account={<AccountButton name={accountName} />}
+          canLeave={canLeave}
         />
       }
       topBar={
@@ -54,6 +62,7 @@ export function WorkspaceFrame({
             actions={actions}
             onNewDoc={onNewDoc}
             newDocPending={newDocPending}
+            canLeave={canLeave}
           />
         ) : (
           // No workspace to switch to or create in (none yet, or the list
