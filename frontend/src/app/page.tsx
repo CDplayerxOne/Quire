@@ -31,6 +31,9 @@ export default async function Home() {
         </div>
         {session ? (
           <div className="flex flex-col gap-3">
+            <Link href="/docs" className={buttonVariants({ size: "lg" })}>
+              Open docs
+            </Link>
             <Link href="/settings" className={buttonVariants({ variant: "secondary", size: "lg" })}>
               Settings
             </Link>

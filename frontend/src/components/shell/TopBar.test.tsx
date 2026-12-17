@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
 import { TopBar } from "./TopBar";
 
@@ -27,6 +28,37 @@ describe("TopBar", () => {
     render(<TopBar workspace={workspace} workspaces={workspaces} />);
     expect(screen.queryByRole("link", { name: "New doc" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New doc" })).toBeDisabled();
+  });
+
+  it("runs onNewDoc when New doc has no href", async () => {
+    const onNewDoc = vi.fn();
+    render(<TopBar workspace={workspace} workspaces={workspaces} onNewDoc={onNewDoc} />);
+    expect(screen.queryByRole("link", { name: "New doc" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+    expect(onNewDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("prefers newDocHref when both are given", () => {
+    render(
+      <TopBar
+        workspace={workspace}
+        workspaces={workspaces}
+        newDocHref="/w/1/new"
+        onNewDoc={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "New doc" })).toHaveAttribute("href", "/w/1/new");
+  });
+
+  it("shows New doc as pending and stops a second press", async () => {
+    const onNewDoc = vi.fn();
+    render(
+      <TopBar workspace={workspace} workspaces={workspaces} onNewDoc={onNewDoc} newDocPending />,
+    );
+    const button = screen.getByRole("button", { name: "Creating doc…" });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(onNewDoc).not.toHaveBeenCalled();
   });
 
   it("shows the current location", () => {

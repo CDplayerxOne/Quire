@@ -37,6 +37,13 @@ describe("Home", () => {
     expect(screen.getByText("Quire is being rebuilt.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
     expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open docs" })).not.toBeInTheDocument();
+  });
+
+  it("links a signed-in person to their docs", async () => {
+    signedInAs("Ada Lovelace");
+    render(await Home());
+    expect(screen.getByRole("link", { name: "Open docs" })).toHaveAttribute("href", "/docs");
   });
 
   it("shows who is signed in and a way to sign out", async () => {
