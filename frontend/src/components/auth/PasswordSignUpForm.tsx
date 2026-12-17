@@ -8,6 +8,7 @@ import { authClient } from "@/lib/auth-client";
 
 import { TOO_MANY_TRIES, type AuthError } from "./auth-errors";
 import { FieldError } from "./FieldError";
+import { refocus } from "./refocus";
 import { TextField } from "./TextField";
 
 const FAILED = "Couldn't create your account. Check your connection and try again.";
@@ -60,11 +61,12 @@ export function PasswordSignUpForm({ callbackURL }: { callbackURL: string }) {
   const submitButton = useRef<HTMLButtonElement>(null);
 
   // The button was disabled while waiting, which drops focus. Once it's enabled
-  // again, send focus to the field to fix, or back to the button.
+  // again, send focus to the field to fix, or back to the button. Focus moves even
+  // if Enter left it on that field, so the message is read.
   useEffect(() => {
     if (!failure) return;
     const fields = { username: usernameField, email: emailField, password: passwordField };
-    (failure.field ? fields[failure.field] : submitButton).current?.focus();
+    refocus((failure.field ? fields[failure.field] : submitButton).current);
   }, [failure]);
 
   async function signUp(event: FormEvent<HTMLFormElement>) {
