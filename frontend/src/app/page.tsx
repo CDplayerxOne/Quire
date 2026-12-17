@@ -34,6 +34,9 @@ export default async function Home() {
             <Link href="/docs" className={buttonVariants({ size: "lg" })}>
               Open docs
             </Link>
+            <Link href="/settings" className={buttonVariants({ variant: "secondary", size: "lg" })}>
+              Settings
+            </Link>
             <SignOutButton />
           </div>
         ) : (

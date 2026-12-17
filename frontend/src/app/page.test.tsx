@@ -56,6 +56,17 @@ describe("Home", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
   });
 
+  it("links to settings when signed in, and not when signed out", async () => {
+    signedInAs("Ada Lovelace");
+    const { unmount } = render(await Home());
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    unmount();
+
+    vi.mocked(getSession).mockResolvedValue(null);
+    render(await Home());
+    expect(screen.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+  });
+
   it("signs out and refreshes the page", async () => {
     signedInAs("Ada Lovelace");
     signOut.mockResolvedValue({ data: { success: true }, error: null } as never);

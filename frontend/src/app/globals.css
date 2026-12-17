@@ -43,8 +43,8 @@
 
 /*
  * Light theme. Values marked "proposed" in DESIGN.md are awaiting approval.
- * Light status colours aren't designed yet, so the dark ones still apply here:
- * don't use status classes in light until DESIGN.md defines them.
+ * Only the status colours DESIGN.md lists for light are set here; the others
+ * fall back to the dark ones, so don't use them in light until it defines them.
  */
 [data-theme="light"] {
   color-scheme: light;
@@ -64,6 +64,10 @@
   --q-accent: #4152f0;
   --q-accent-tint: #dde1ff;
   --q-accent-surface: #eef0ff;
+
+  /* Status colours chosen for light so far. */
+  --q-destructive: #b42318;
+  --q-destructive-line: #f2cfcf;
 }
 
 @theme inline {
