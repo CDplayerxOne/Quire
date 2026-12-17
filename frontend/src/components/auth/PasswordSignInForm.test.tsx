@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,18 +88,75 @@ describe("PasswordSignInForm", () => {
     ["ab", { status: 422, code: "USERNAME_TOO_SHORT" }, WRONG_USERNAME],
     ["ada@example.com", { status: 401, code: "INVALID_EMAIL_OR_PASSWORD" }, WRONG_EMAIL],
     ["ada@", { status: 400, code: "INVALID_EMAIL" }, WRONG_EMAIL],
-    ["ada_l", { status: 429 }, "Too many tries. Wait a minute, then try again."],
-    ["ada_l", { status: 500 }, "Couldn't sign in. Check your connection and try again."],
-  ])("explains a refused sign-in for %s (%o)", async (identifier, error, message) => {
+  ])(
+    "explains wrong details for %s (%o) as the password's description",
+    async (identifier, error, message) => {
+      signInUsername.mockResolvedValue({ data: null, error } as never);
+      signInEmail.mockResolvedValue({ data: null, error } as never);
+      render(<PasswordSignInForm callbackURL="/" />);
+
+      await fillAndSubmit(identifier);
+
+      const password = screen.getByLabelText("Password");
+      await waitFor(() => expect(password).toHaveFocus());
+      expect(password).toHaveAccessibleDescription(message);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+      expect(replace).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [{ status: 429 }, "Too many tries. Wait a minute, then try again."],
+    [{ status: 500 }, "Couldn't sign in. Check your connection and try again."],
+  ])("explains a refused sign-in (%o) as an alert", async (error, message) => {
     signInUsername.mockResolvedValue({ data: null, error } as never);
-    signInEmail.mockResolvedValue({ data: null, error } as never);
     render(<PasswordSignInForm callbackURL="/" />);
 
-    await fillAndSubmit(identifier);
+    await fillAndSubmit("ada_l");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("announces wrong details once, as the password's description", async () => {
+    signInUsername.mockResolvedValue({
+      data: null,
+      error: { status: 401, code: "INVALID_USERNAME_OR_PASSWORD" },
+    } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+
+    await fillAndSubmit("ada_l");
+
+    const message = await screen.findByText(WRONG_USERNAME);
+    // Focus on the password reads the message as its description; a live
+    // region as well would read it a second time.
+    expect(screen.getByLabelText("Password")).toHaveFocus();
+    expect(message.closest("[role=alert], [aria-live]")).toBeNull();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("reads the message even when the password was submitted with Enter", async () => {
+    // Enter submits from the password field, so focus never leaves it. Focusing it
+    // again would do nothing, and with no live region nothing would be read.
+    signInUsername.mockResolvedValue({
+      data: null,
+      error: { status: 401, code: "INVALID_USERNAME_OR_PASSWORD" },
+    } as never);
+    render(<PasswordSignInForm callbackURL="/" />);
+    await userEvent.type(screen.getByLabelText("Username or email"), "ada_l");
+    const password = screen.getByLabelText("Password");
+    await userEvent.type(password, "wrong password");
+    const focused = vi.fn();
+    password.addEventListener("focus", focused);
+
+    await userEvent.keyboard("{Enter}");
+
+    await screen.findByText(WRONG_USERNAME);
+    await waitFor(() => expect(focused).toHaveBeenCalled());
+    expect(password).toHaveFocus();
+    expect(password).toHaveAccessibleDescription(WRONG_USERNAME);
   });
 
   it("marks both fields invalid, reads the message with them, focuses the password", async () => {
@@ -111,7 +168,7 @@ describe("PasswordSignInForm", () => {
 
     await fillAndSubmit("ada_l");
 
-    await screen.findByRole("alert");
+    await screen.findByText(WRONG_USERNAME);
     for (const label of ["Username or email", "Password"]) {
       const field = screen.getByLabelText(label);
       expect(field).toHaveAttribute("aria-invalid", "true");
@@ -129,12 +186,13 @@ describe("PasswordSignInForm", () => {
 
     await fillAndSubmit("ada_l");
 
-    const alert = await screen.findByRole("alert");
-    expect(alert.querySelector("svg.lucide-circle-alert")).toHaveAttribute("aria-hidden", "true");
+    const message = (await screen.findByText(WRONG_USERNAME)).closest("p");
+    if (!message) throw new Error("The message isn't in a paragraph");
+    expect(message.querySelector("svg.lucide-circle-alert")).toHaveAttribute("aria-hidden", "true");
     const password = screen.getByLabelText("Password");
     const button = screen.getByRole("button", { name: "Sign in" });
-    expect(password.compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(alert.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(password.compareDocumentPosition(message)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(message.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it.each([
@@ -149,9 +207,9 @@ describe("PasswordSignInForm", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.querySelector("svg")).toBeNull();
     // Not a field error, so it stays under the button.
-    expect(
-      screen.getByRole("button", { name: "Sign in" }).compareDocumentPosition(alert),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByRole("button", { name: "Sign in" }).compareDocumentPosition(alert)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     for (const label of ["Username or email", "Password"]) {
       expect(screen.getByLabelText(label)).not.toHaveAttribute("aria-invalid");
     }

@@ -63,7 +63,7 @@ describe("TextField", () => {
     );
 
     const field = screen.getByLabelText("Username");
-    const message = screen.getByRole("alert");
+    const message = screen.getByText("That username is taken. Try another.");
     const hint = screen.getByText("3 to 30 letters, numbers, underscores or dots.");
     expect(field.compareDocumentPosition(message)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(message.compareDocumentPosition(hint)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

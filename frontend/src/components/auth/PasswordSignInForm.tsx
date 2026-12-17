@@ -8,6 +8,7 @@ import { authClient } from "@/lib/auth-client";
 
 import { TOO_MANY_TRIES, type AuthError } from "./auth-errors";
 import { FieldError } from "./FieldError";
+import { refocus } from "./refocus";
 import { TextField } from "./TextField";
 
 const FAILED = "Couldn't sign in. Check your connection and try again.";
@@ -49,8 +50,9 @@ export function PasswordSignInForm({ callbackURL }: { callbackURL: string }) {
 
   // The button was disabled while waiting, which drops focus. Once it's enabled
   // again, send focus where the person fixes things: the password, or the button.
+  // Focus moves even if Enter left it on the password, so the message is read.
   useEffect(() => {
-    if (failure) (failure.aboutFields ? passwordField : submitButton).current?.focus();
+    if (failure) refocus((failure.aboutFields ? passwordField : submitButton).current);
   }, [failure]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
