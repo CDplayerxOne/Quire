@@ -180,6 +180,29 @@ There's no fuzzy matching: if the quote itself was edited or deleted, `reanchor`
 
 Re-finding takes time linear in the block's length plus the number of places the quote occurs, even when the quote overlaps itself throughout a full-size block (the worst case takes about a tenth of a second).
 
+## Stacks
+
+Stacks is where a workspace's sources live ([SPEC §2](../docs/SPEC.md#stacks)). Today a source is pasted text or markdown (`kind: "text"`); later kinds (PDFs, URLs, repos) become text after extraction and are chunked the same way. Nothing is embedded or searchable yet. Every endpoint needs sign-in, ids in paths are public UUIDs, and access is checked in `app/services/workspace_access.py` like docs: a workspace or source that isn't yours answers `404` ("Workspace not found", "Source not found").
+
+| Endpoint | Does |
+|---|---|
+| `GET /workspaces/{workspace_id}/stacks` | Lists the workspace's sources, newest change first, without their text: `id`, `kind`, `title`, `content_hash`, `chunk_count`, `created_at`, `updated_at` |
+| `POST /workspaces/{workspace_id}/stacks` | Adds a source from `{"kind": "text", "title", "text"}`. `201` with the source |
+| `GET /stacks/{source_id}` | The source: the fields above plus `workspace_id`, `text` and `chunks` (`id`, `position`, `start`, `end`, `content_hash`; a chunk's text is `text[start:end]`) |
+| `PATCH /stacks/{source_id}` | Replaces the `title`, the `text`, or both. Changed text is chunked again |
+| `DELETE /stacks/{source_id}` | Deletes the source and its chunks. `204` |
+
+A title is 1 to 200 characters (trimmed). The text is normalized before anything else: `\r\n` and `\r` become `\n`, it's put in Unicode NFC, and trailing whitespace at the very end is dropped. It must then hold 1 to 500,000 characters (code points), not only whitespace, and no NUL (`422` otherwise). `content_hash` is the sha256 (hex) of the normalized text. Deleting a workspace deletes its sources.
+
+Chunks (`app/services/stacks_chunks.py`) are what built content will cite, and their hashes are how it will tell it's possibly stale ([SPEC §10](../docs/SPEC.md#10-decisions-and-open-questions)), so boundaries only move near an edit:
+
+1. Lines group into paragraphs at blank lines, except inside ```` ``` ```` or `~~~` fences, which stay one paragraph.
+2. A markdown heading (`#` to `######` and a space, outside fences) starts a new section; chunks never cross sections.
+3. Within a section, paragraphs are packed into chunks of at most 2,000 characters, with no overlap. A longer paragraph is cut at the last whitespace before the limit, or at the limit.
+4. A chunk leaves out whitespace at its edges, so blank lines between chunks don't change hashes. Its `content_hash` is the sha256 of its text in UTF-8. Offsets are code points into the normalized text.
+
+When the text changes, a chunk whose hash is unchanged keeps its row and `id` and only moves; the rest are replaced. Changing these rules changes hashes and would flag every doc built from an existing source as stale, so `tests/fixtures/stacks/chunking.json` pins them.
+
 ## Migrations
 
 To create a new migration after changing a model:
