@@ -203,7 +203,7 @@ cd frontend
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The backend API and interactive documentation are available at [http://localhost:8000/docs](http://localhost:8000/docs).
+Open [http://localhost:3000](http://localhost:3000). The backend API runs at [http://localhost:8000](http://localhost:8000), with interactive documentation at [http://localhost:8000/docs](http://localhost:8000/docs) when `APP_ENV=development` is set in `backend/.env`. Production leaves `APP_ENV` unset, which turns the documentation off.
 
 ### Troubleshooting
 

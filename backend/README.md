@@ -31,9 +31,10 @@ AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=us-east-1
 BUCKET_NAME=your-s3-bucket
+APP_ENV=development
 ```
 
-`GENAI_API_KEY` is only used to embed uploaded files with Gemini; the API starts without it, and replies and titles come from Claude with each user's own key. `BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; see [Claude API keys](#claude-api-keys) to generate one.
+`GENAI_API_KEY` is only used to embed uploaded files with Gemini; the API starts without it, and replies and titles come from Claude with each user's own key. `BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; see [Claude API keys](#claude-api-keys) to generate one. `APP_ENV=development` turns on the interactive API documentation; leave `APP_ENV` unset in production, where `/docs`, `/redoc` and `/openapi.json` then answer `404`.
 
 Run the migrations before starting the API: it never creates or changes tables itself, so a new or out-of-date database needs `alembic upgrade head` first. On Windows:
 
@@ -62,7 +63,7 @@ source .venv/bin/activate
 uvicorn app.main:app --reload --port 8000
 ```
 
-The API is available at `http://localhost:8000`, with interactive documentation at `http://localhost:8000/docs` and a health check at `http://localhost:8000/health`.
+The API is available at `http://localhost:8000`, with a health check at `http://localhost:8000/health` and, when `APP_ENV=development`, interactive documentation at `http://localhost:8000/docs`.
 
 ## Auth
 

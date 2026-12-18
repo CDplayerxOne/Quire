@@ -1,9 +1,13 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .config import api_docs_urls
 from .routers import chats, docs, files, me, messages, workspaces
 
-app = FastAPI(title="Rezero API", version="0.1.0")
+# routers import app.db.database, which loads .env, so APP_ENV from .env counts here.
+app = FastAPI(title="Quire API", version="0.1.0", **api_docs_urls(os.environ))
 
 app.include_router(me.router)
 app.include_router(workspaces.router, tags=["workspaces"])
