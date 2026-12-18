@@ -40,3 +40,14 @@ def load_auth_settings(env: Mapping[str, str]) -> AuthSettings:
 
 
 auth_settings = load_auth_settings(os.environ)
+
+
+def api_docs_urls(env: Mapping[str, str]) -> dict[str, str | None]:
+    """Where FastAPI serves Swagger UI, ReDoc and the OpenAPI schema.
+
+    Only when APP_ENV is "development". Anything else, unset included, turns all
+    three off, so a deploy that forgets the variable doesn't publish the API's map.
+    """
+    if env.get("APP_ENV", "").strip().lower() == "development":
+        return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}

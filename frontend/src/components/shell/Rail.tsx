@@ -1,9 +1,13 @@
+"use client";
+
 import { Archive, FileText, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Logo } from "@/components/brand/Logo";
 import { cn } from "@/lib/utils";
+
+import { guardNavigation, type CanLeave } from "./leave-guard";
 
 export type RailPlace = "docs" | "stacks";
 
@@ -14,6 +18,8 @@ export interface RailProps {
   stacksHref: string;
   /** Usually an AccountButton. */
   account?: ReactNode;
+  /** Asked before Docs or Stacks navigates; false stays on the page. */
+  canLeave?: CanLeave;
   className?: string;
 }
 
@@ -27,7 +33,7 @@ const PLACES: { place: RailPlace; label: string; icon: LucideIcon }[] = [
  * centred vertically, the account at the bottom. Which place is active comes in
  * as a prop so the rail stays free of routing hooks.
  */
-export function Rail({ active, docsHref, stacksHref, account, className }: RailProps) {
+export function Rail({ active, docsHref, stacksHref, account, canLeave, className }: RailProps) {
   const hrefs: Record<RailPlace, string> = { docs: docsHref, stacks: stacksHref };
 
   return (
@@ -48,6 +54,7 @@ export function Rail({ active, docsHref, stacksHref, account, className }: RailP
                 href={hrefs[place]}
                 aria-label={label}
                 aria-current={isActive ? "page" : undefined}
+                onNavigate={guardNavigation(canLeave)}
                 className={cn(
                   "flex size-11 items-center justify-center rounded-full transition-colors",
                   isActive ? "bg-surface-4 text-fg" : "text-muted hover:text-fg",

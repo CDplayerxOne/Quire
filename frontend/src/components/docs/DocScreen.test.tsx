@@ -4,6 +4,8 @@ import { http, HttpResponse } from "msw";
 import { useRouter } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LEAVE_MESSAGE } from "@/components/shell/leave-guard";
+import { createLinkRouter } from "@/test/link-router";
 import { server } from "@/test/msw";
 import { renderWithQuery } from "@/test/render";
 
@@ -475,5 +477,88 @@ describe("DocScreen, editing", () => {
     renderDoc();
     await screen.findByRole("heading", { level: 1 });
     expect(screen.getByRole("button", { name: "Edit" })).toHaveClass("max-sm:hidden");
+  });
+});
+
+describe("DocScreen, leaving with unsaved changes", () => {
+  /** Records every POST that would create a doc. */
+  function serveNewDoc() {
+    const posts: unknown[] = [];
+    server.use(
+      http.post("*/api/backend/workspaces/w2/docs", () => {
+        posts.push(true);
+        return HttpResponse.json({ ...DOC, id: "new1", title: "Untitled doc" }, { status: 201 });
+      }),
+    );
+    return posts;
+  }
+
+  it("asks before New doc; cancelling creates nothing and keeps the edits", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const posts = serveNewDoc();
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+
+    await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+
+    expect(confirm).toHaveBeenCalledWith(LEAVE_MESSAGE);
+    expect(posts).toHaveLength(0);
+    expect(push).not.toHaveBeenCalled();
+    expect(firstBlock()).toHaveValue("# Paging\n\nPages map to *frames*.!");
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+  });
+
+  it("creates the doc when leaving is confirmed", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const posts = serveNewDoc();
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/docs/new1?edit=1"));
+    expect(posts).toHaveLength(1);
+  });
+
+  it("asks before the rail leaves and stays when refused", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const router = createLinkRouter();
+    const WithRouter = router.wrapper;
+    serve();
+    renderWithQuery(
+      <WithRouter>
+        <DocScreen docId={DOC_ID} accountName="Sam Lee" />
+      </WithRouter>,
+    );
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(screen.getByRole("link", { name: "Stacks" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("doesn't ask from read mode", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    const posts = serveNewDoc();
+    serve();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/docs/new1?edit=1"));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(posts).toHaveLength(1);
+  });
+
+  it("doesn't ask after saving", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    servePatch();
+    const posts = serveNewDoc();
+    await startEditing();
+    await userEvent.type(firstBlock(), "!");
+    await userEvent.click(saveButton());
+    await screen.findByText("Saved");
+    await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/docs/new1?edit=1"));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(posts).toHaveLength(1);
   });
 });

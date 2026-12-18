@@ -6,6 +6,8 @@ import { useEffect, useId, useRef, useState, type FocusEvent } from "react";
 
 import { cn } from "@/lib/utils";
 
+import type { CanLeave } from "./leave-guard";
+
 export interface WorkspaceSummary {
   id: string;
   name: string;
@@ -18,6 +20,8 @@ export interface WorkspaceLink extends WorkspaceSummary {
 export interface WorkspaceSwitcherProps {
   current: WorkspaceSummary;
   workspaces: WorkspaceLink[];
+  /** Asked before a workspace link navigates; false stays on the page. */
+  canLeave?: CanLeave;
 }
 
 /**
@@ -25,7 +29,7 @@ export interface WorkspaceSwitcherProps {
  * A disclosure: the button shows or hides a list of plain links, so it needs no
  * menu roles or roving focus.
  */
-export function WorkspaceSwitcher({ current, workspaces }: WorkspaceSwitcherProps) {
+export function WorkspaceSwitcher({ current, workspaces, canLeave }: WorkspaceSwitcherProps) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -85,7 +89,13 @@ export function WorkspaceSwitcher({ current, workspaces }: WorkspaceSwitcherProp
               <Link
                 href={workspace.href}
                 aria-current={isCurrent ? "true" : undefined}
-                onClick={() => setOpen(false)}
+                onNavigate={(event) => {
+                  if (canLeave && !canLeave()) {
+                    event.preventDefault();
+                    return;
+                  }
+                  setOpen(false);
+                }}
                 className={cn(
                   "flex min-h-11 items-center rounded-lg px-3 text-sm transition-colors hover:bg-surface-4",
                   isCurrent ? "bg-accent-surface text-fg" : "text-body",

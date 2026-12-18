@@ -2,6 +2,9 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { LEAVE_MESSAGE } from "@/components/shell/leave-guard";
+import { createLinkRouter } from "@/test/link-router";
+
 import { WorkspaceFrame } from "./WorkspaceFrame";
 
 const workspaces = [
@@ -90,5 +93,39 @@ describe("WorkspaceFrame", () => {
     const banner = screen.getByRole("banner");
     expect(within(banner).getByText("My doc")).toBeInTheDocument();
     expect(within(banner).getByRole("button", { name: "Save" })).toBeInTheDocument();
+  });
+
+  it("asks only when there are unsaved changes", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const onNewDoc = vi.fn();
+    const router = createLinkRouter();
+    const { rerender } = render(
+      <WorkspaceFrame workspaces={workspaces} current={workspaces[0]} onNewDoc={onNewDoc}>
+        <p>Page</p>
+      </WorkspaceFrame>,
+      { wrapper: router.wrapper },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onNewDoc).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <WorkspaceFrame
+        workspaces={workspaces}
+        current={workspaces[0]}
+        onNewDoc={onNewDoc}
+        unsavedChanges
+      >
+        <p>Page</p>
+      </WorkspaceFrame>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "New doc" }));
+    await userEvent.click(screen.getByRole("link", { name: "Stacks" }));
+    await userEvent.click(screen.getByRole("button", { name: "Course notes" }));
+    await userEvent.click(screen.getByRole("link", { name: "Side project" }));
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(confirm).toHaveBeenCalledWith(LEAVE_MESSAGE);
+    expect(onNewDoc).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
   });
 });
