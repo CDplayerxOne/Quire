@@ -96,3 +96,7 @@ class StacksUploadTicket(BaseModel):
     fields: dict[str, str]
     expires_in_seconds: int
     max_bytes: int
+
+
+class CompletePdfUpload(_Strict):
+    title: Title
