@@ -1,3 +1,5 @@
+"use client";
+
 import { Plus } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -5,6 +7,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+import { guardNavigation, type CanLeave } from "./leave-guard";
 import { WorkspaceSwitcher, type WorkspaceLink, type WorkspaceSummary } from "./WorkspaceSwitcher";
 
 export interface TopBarProps {
@@ -23,6 +26,11 @@ export interface TopBarProps {
   newDocPending?: boolean;
   /** Actions for the current context, at the end of the bar. */
   actions?: ReactNode;
+  /**
+   * Asked before the switcher or New doc leaves the page; false stays. For the
+   * button it's asked before onNewDoc, so refusing creates nothing.
+   */
+  canLeave?: CanLeave;
   className?: string;
 }
 
@@ -38,6 +46,7 @@ export function TopBar({
   onNewDoc,
   newDocPending = false,
   actions,
+  canLeave,
   className,
 }: TopBarProps) {
   const newDocContent = (
@@ -54,17 +63,21 @@ export function TopBar({
         className,
       )}
     >
-      <WorkspaceSwitcher current={workspace} workspaces={workspaces} />
+      <WorkspaceSwitcher current={workspace} workspaces={workspaces} canLeave={canLeave} />
       {newDocHref ? (
         <Button asChild variant="secondary">
-          <Link href={newDocHref}>{newDocContent}</Link>
+          <Link href={newDocHref} onNavigate={guardNavigation(canLeave)}>
+            {newDocContent}
+          </Link>
         </Button>
       ) : (
         <Button
           type="button"
           variant="secondary"
           disabled={!onNewDoc || newDocPending}
-          onClick={onNewDoc}
+          onClick={() => {
+            if (canLeave?.() ?? true) onNewDoc?.();
+          }}
         >
           {newDocContent}
         </Button>
