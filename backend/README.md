@@ -255,7 +255,7 @@ The integration tests add and remove their own rows, but use a separate database
 The server-side `app.services.stacks_embeddings.embed(texts, input_type="document")`
 embeds one batch of up to 32 Stacks chunks. Use `input_type="query"` for retrieval
 text. Each input must be nonblank and no longer than 2,000 Unicode code points;
-this local bound matches the Stacks chunker. A batch is all-or-nothing, and
+this local bound matches the chunk size used by Stacks. A batch is all-or-nothing, and
 results follow input order. Overlength inputs are never silently truncated.
 Only a caller of this function needs a server-side `VOYAGE_API_KEY`. Calling
 it sends the supplied texts to Voyage; startup and existing routes do not call it.
