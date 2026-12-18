@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import api_docs_urls
-from .routers import chats, docs, files, me, messages, workspaces
+from .routers import chats, docs, files, me, messages, stacks, workspaces
 
 # routers import app.db.database, which loads .env, so APP_ENV from .env counts here.
 app = FastAPI(title="Quire API", version="0.1.0", **api_docs_urls(os.environ))
@@ -15,6 +15,7 @@ app.include_router(files.router, tags=["files"])
 app.include_router(chats.router, tags=["chats"])
 app.include_router(messages.router, tags=["messages"])
 app.include_router(docs.router)
+app.include_router(stacks.router)
 
 app.add_middleware(
     CORSMiddleware,

@@ -1,0 +1,1 @@
+`chunking.json` pins how Stacks sources are split into chunks and hashed (`app/services/stacks_chunks.py`): change it only on purpose, because changed hashes flag every doc built from an existing source as possibly stale.

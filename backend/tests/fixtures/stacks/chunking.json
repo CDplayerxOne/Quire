@@ -1,0 +1,71 @@
+{
+  "_comment": "Golden chunking cases for app/services/stacks_chunks.py. See README.md before changing.",
+  "cases": [
+    {
+      "name": "markdown_sections_fence_crlf_nfd",
+      "text": "# Field notes\r\n\r\nCafé visits, 😀 counted in code points.\r\n\r\nSecond paragraph, packed with the first.\r\n\r\n## Code\r\n\r\n```python\r\ndef f():\r\n\r\n    return 1  # not a heading\r\n```\r\n\r\n#hashtag is not a heading.\r\n\r\n### Last\r\nEnds here.   \r\n\r\n",
+      "chunks": [
+        {
+          "position": 0,
+          "start": 0,
+          "end": 95,
+          "content_hash": "8ca940c37bc332965aee8d1a3b86f220ab405cad58a65abec66683be03cfd111"
+        },
+        {
+          "position": 1,
+          "start": 97,
+          "end": 187,
+          "content_hash": "128b679c259fab8d5ee74fc620cc56b8702fc68824ec58defff3e37a458c83f5"
+        },
+        {
+          "position": 2,
+          "start": 189,
+          "end": 208,
+          "content_hash": "0a5fb512f95cb8c0c715a5da2eed2d9d5a386b04bccc53ec85fe1ee7ece1c808"
+        }
+      ]
+    },
+    {
+      "name": "long_paragraphs",
+      "text": "Intro paragraph.\n\nStacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. Stacks splits long paragraphs at the last space before the limit. \n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nShort tail.\n\n# Next\n\nDone.",
+      "chunks": [
+        {
+          "position": 0,
+          "start": 0,
+          "end": 16,
+          "content_hash": "5c009a8e600d1f3d75714a98cc0e92500f83006fa0f9953a6b4edfe33797dfd1"
+        },
+        {
+          "position": 1,
+          "start": 18,
+          "end": 2016,
+          "content_hash": "c05098568b0d3444a84751b23a543ce08040e2232920d7fa4e18bfaa4a4b0cac"
+        },
+        {
+          "position": 2,
+          "start": 2017,
+          "end": 2657,
+          "content_hash": "fb986fc384d7e9bd4a806dfab96d46520762bcece0ee19c208f4e83e031e0021"
+        },
+        {
+          "position": 3,
+          "start": 2660,
+          "end": 4660,
+          "content_hash": "5c0e0ea421571c300b5df6aec0a118b5c3dc02e0683a546341d5efc689df2f58"
+        },
+        {
+          "position": 4,
+          "start": 4660,
+          "end": 4773,
+          "content_hash": "d7d9dad06b6c955b47030381392cc23be7b3766e7f1b5b7e1a23cb251852409b"
+        },
+        {
+          "position": 5,
+          "start": 4775,
+          "end": 4788,
+          "content_hash": "debd1a9a8c27cd25d8523d84f78294b6df6c0c5401e178667dd10783e6c42de9"
+        }
+      ]
+    }
+  ]
+}

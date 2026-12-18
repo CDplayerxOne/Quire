@@ -189,3 +189,66 @@ class Doc(SQLModel, table=True):
     )
 
     __table_args__ = (Index("ix_doc_workspace_id_updated_at", "workspace_id", "updated_at"),)
+
+
+class StacksSource(SQLModel, table=True):
+    """A source in a workspace's Stacks. Today only pasted text (kind "text").
+
+    Every later kind (PDF, URL, repo) becomes text after extraction, then is
+    split into StacksChunks the same way (app/services/stacks_chunks.py).
+    """
+
+    __tablename__ = "stacks_source"  # type: ignore[assignment]
+    __table_args__ = (
+        Index("ix_stacks_source_workspace_id_updated_at", "workspace_id", "updated_at"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    public_id: uuid.UUID = Field(default_factory=uuid.uuid4, unique=True, index=True)
+    # No Workspace relationship: the database deletes a workspace's sources.
+    workspace_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("workspace.id", ondelete="CASCADE"), nullable=False)
+    )
+    kind: str
+    title: str
+    # Normalized (see normalize_source_text); chunk offsets point into it.
+    text: str = Field(sa_column=Column(Text, nullable=False))
+    # sha256 hex of `text`.
+    content_hash: str = Field(max_length=64)
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
+    )
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
+    )
+
+
+class StacksChunk(SQLModel, table=True):
+    """A slice of a source's text, `text[start:end]` in code points, with its hash.
+
+    A row keeps its public_id while its text is unchanged, even when an edit
+    elsewhere moves it, so built content can keep pointing at it.
+    """
+
+    __tablename__ = "stacks_chunk"  # type: ignore[assignment]
+    __table_args__ = (
+        UniqueConstraint("source_id", "position", name="uq_stacks_chunk_source_id_position"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    public_id: uuid.UUID = Field(default_factory=uuid.uuid4, unique=True, index=True)
+    source_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("stacks_source.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    position: int
+    start: int
+    end: int
+    text: str = Field(sa_column=Column(Text, nullable=False))
+    content_hash: str = Field(max_length=64, index=True)
