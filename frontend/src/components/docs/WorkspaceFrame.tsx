@@ -8,9 +8,10 @@ import { confirmLeave } from "@/components/shell/leave-guard";
 import { Rail } from "@/components/shell/Rail";
 import { TopBar } from "@/components/shell/TopBar";
 
-import { docsHref, type Workspace } from "./docs-api";
+import { docsHref, stacksHref, type Workspace } from "./docs-api";
 
 export interface WorkspaceFrameProps {
+  active?: "docs" | "stacks";
   workspaces: Workspace[];
   /** The workspace the page belongs to; null when the person has none yet. */
   current: Workspace | null;
@@ -26,9 +27,10 @@ export interface WorkspaceFrameProps {
 
 /**
  * The rail and top bar around every signed-in docs screen (DESIGN.md, Layout).
- * Switching workspace goes to that workspace's docs list.
+ * Switching workspace stays in the active section.
  */
 export function WorkspaceFrame({
+  active = "docs",
   workspaces,
   current,
   accountName,
@@ -48,9 +50,9 @@ export function WorkspaceFrame({
       contentInert={signingOut}
       rail={
         <Rail
-          active="docs"
+          active={active}
           docsHref={current ? docsHref(current.id) : "/docs"}
-          stacksHref="/stacks"
+          stacksHref={current ? stacksHref(current.id) : "/stacks"}
           account={
             <AccountMenu name={accountName} canLeave={canLeave} onSignOutPendingChange={setSigningOut} />
           }
@@ -61,7 +63,7 @@ export function WorkspaceFrame({
         current ? (
           <TopBar
             workspace={current}
-            workspaces={workspaces.map((w) => ({ ...w, href: docsHref(w.id) }))}
+            workspaces={workspaces.map((w) => ({ ...w, href: active === "stacks" ? stacksHref(w.id) : docsHref(w.id) }))}
             location={location}
             actions={actions}
             onNewDoc={onNewDoc}
