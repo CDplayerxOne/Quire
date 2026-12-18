@@ -183,7 +183,7 @@ Re-finding takes time linear in the block's length plus the number of places the
 
 ## Stacks
 
-Stacks is where a workspace's sources live ([SPEC §2](../docs/SPEC.md#stacks)). Today a source is pasted text or markdown (`kind: "text"`); later kinds (PDFs, URLs, repos) become text after extraction and are chunked the same way. Nothing is embedded or searchable yet. Every endpoint needs sign-in, ids in paths are public UUIDs, and access is checked in `app/services/workspace_access.py` like docs: a workspace or source that isn't yours answers `404` ("Workspace not found", "Source not found").
+Stacks is where a workspace's sources live ([SPEC §2](../docs/SPEC.md#stacks)). A source can be pasted text or markdown (`kind: "text"`) or extracted PDF text (`kind: "pdf"`); both use the same chunker. Nothing is embedded or searchable yet. Every endpoint needs sign-in, ids in paths are public UUIDs, and access is checked in `app/services/workspace_access.py` like docs: a workspace or source that isn't yours answers `404` ("Workspace not found", "Source not found").
 
 | Endpoint | Does |
 |---|---|
@@ -218,16 +218,39 @@ The server signs a Signature V4 POST with a fresh key under `stacks-staging/{wor
 signed policy restricts the key, declared type, and object size (1 byte through
 20 MiB). The declared type does not verify the contents. The form is a temporary
 bearer capability: do not log it or persist it; it can be reused to overwrite
-that same key until it expires. A future importer must check ownership, size
-and actual PDF bytes and import a stable snapshot before creating any source.
+that same key until it expires. The completion endpoint below reads one snapshot; later object overwrites do not change the saved source.
 
 Use the existing S3 bucket and region configuration. The signing identity
-needs `s3:PutObject` on the bucket's `stacks-staging/*` objects. For a browser
+needs `s3:PutObject` for staging and `s3:GetObject` for completion on the bucket's `stacks-staging/*` objects. For a browser
 client allow POST in the bucket's CORS configuration for the exact trusted
 frontend origin(s). Keep the bucket private. Configure a lifecycle expiration
 for this staging prefix (e.g. one day; also expire noncurrent versions in a
 versioned bucket). Ticket expiry does **not** remove objects. This PR does not
 change bucket configuration; enable cleanup before using staging with real data.
+
+### Complete a PDF import
+
+After the S3 POST succeeds, POST `{"title":"Field notes"}` to
+`/workspaces/{workspace_id}/stacks/uploads/{upload_id}/complete` with the
+owner's Quire session token. The API reconstructs the staging key from both IDs;
+it never accepts a bucket, URL or storage key from the caller. A single GET
+supplies the exact bytes used for extraction. Success returns the ordinary
+source with `kind: "pdf"`, normalized text, chunk offsets and hashes (201).
+Retrying the same upload while the source exists returns its current contents
+(200) without re-reading S3. Concurrent completions publish only once. If the
+owner explicitly deletes the source, a new completion can import it again while
+the object still exists. Staging cleanup remains the bucket lifecycle's job.
+
+Only PDF text layers are imported; no OCR, page-coordinate citations,
+embeddings or retained original PDF are created. The parser runs on Linux in a
+separate process, with at most two active imports per API worker, a 20 MiB
+download ceiling, 200 pages, 500,000 extracted code points, 768 MiB address
+space, 8 CPU seconds and a 15-second wall timeout. Empty, encrypted, invalid
+or excessive documents return 422 without a source. Missing objects return
+404 when S3 reports NoSuchKey; S3 can return AccessDenied instead for a missing
+key without ListBucket permission. Storage or worker unavailability returns
+503. Do not grant broad bucket-listing access just to distinguish these cases.
+
 
 ## Migrations
 

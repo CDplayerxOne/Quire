@@ -97,17 +97,23 @@ def list_sources(session: Session, workspace: Workspace) -> list[StacksSourceSum
 def add_source(
     session: Session, workspace: Workspace, body: StacksSourceCreate
 ) -> StacksSourceRead:
-    assert workspace.id is not None
-    source = StacksSource(
-        workspace_id=workspace.id,
-        kind=body.kind,
-        title=body.title,
-        text=body.text,
-        content_hash=_sha256(body.text),
+    return save_source(
+        session,
+        workspace,
+        StacksSource(
+            workspace_id=workspace.id,
+            kind=body.kind,
+            title=body.title,
+            text=body.text,
+            content_hash=_sha256(body.text),
+        ),
     )
+
+
+def save_source(session: Session, workspace: Workspace, source: StacksSource) -> StacksSourceRead:
     session.add(source)
     session.flush()
-    session.add_all(_new_chunk(source, span) for span in split_into_chunks(body.text))
+    session.add_all(_new_chunk(source, span) for span in split_into_chunks(source.text))
     session.flush()
     result = read_source(session, source, workspace)
     session.commit()

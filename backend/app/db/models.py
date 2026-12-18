@@ -192,9 +192,9 @@ class Doc(SQLModel, table=True):
 
 
 class StacksSource(SQLModel, table=True):
-    """A source in a workspace's Stacks. Today only pasted text (kind "text").
+    """A source in a workspace's Stacks. Pasted text or an imported PDF text snapshot.
 
-    Every later kind (PDF, URL, repo) becomes text after extraction, then is
+    Every later kind (URL, repo) becomes text after extraction, then is
     split into StacksChunks the same way (app/services/stacks_chunks.py).
     """
 
