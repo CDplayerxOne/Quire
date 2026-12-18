@@ -1,8 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { AccountButton } from "@/components/shell/AccountButton";
+import { AccountMenu } from "@/components/shell/AccountMenu";
 import { AppShell } from "@/components/shell/AppShell";
 import { confirmLeave } from "@/components/shell/leave-guard";
 import { Rail } from "@/components/shell/Rail";
@@ -39,17 +39,21 @@ export function WorkspaceFrame({
   unsavedChanges = false,
   children,
 }: WorkspaceFrameProps) {
+  const [signingOut, setSigningOut] = useState(false);
   // Every link and button in the frame that leaves the page asks through this.
-  const canLeave = () => confirmLeave(unsavedChanges);
+  const canLeave = () => !signingOut && confirmLeave(unsavedChanges);
 
   return (
     <AppShell
+      contentInert={signingOut}
       rail={
         <Rail
           active="docs"
           docsHref={current ? docsHref(current.id) : "/docs"}
           stacksHref="/stacks"
-          account={<AccountButton name={accountName} />}
+          account={
+            <AccountMenu name={accountName} canLeave={canLeave} onSignOutPendingChange={setSigningOut} />
+          }
           canLeave={canLeave}
         />
       }

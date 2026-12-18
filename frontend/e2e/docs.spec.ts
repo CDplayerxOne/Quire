@@ -320,3 +320,42 @@ test("/docs/<id> sends signed-out visitors to sign in", async ({ page }) => {
   await page.goto("/docs/abc");
   await expect(page).toHaveURL(/\/sign-in\?callbackURL=%2Fdocs%2Fabc$/);
 });
+
+test("a pending sign-out freezes the draft and leaves focus on retry after failure", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "Phones are read-only");
+  await mockApi(page);
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  let requests = 0;
+  await page.route("**/api/auth/sign-out", async (route) => {
+    requests++;
+    await delayed;
+    await route.fulfill({ status: 503, json: { message: "Try again" } });
+  });
+  await page.goto("/dev/doc");
+  await page.getByRole("button", { name: "Edit" }).click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await title.fill("My unsaved draft");
+  await page.getByRole("button", { name: "Account" }).focus();
+  await page.keyboard.press("Enter");
+  page.once("dialog", (dialog) => dialog.accept());
+  const signOut = page.getByRole("button", { name: "Sign out", exact: true });
+  await signOut.focus();
+  await page.keyboard.press("Enter");
+  try {
+    await expect.poll(() => requests).toBe(1);
+    // Inert inputs can't receive focus or keystrokes while the request is outstanding.
+    await page.locator("main input").first().evaluate((el) => (el as HTMLElement).focus());
+    await expect(page.getByRole("button", { name: "Signing out…" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    expect(requests).toBe(1);
+  } finally {
+    release();
+  }
+  const rail = page.getByRole("navigation", { name: "Workspace" });
+  await expect(rail.getByRole("alert")).toContainText("Couldn't sign out");
+  await expect(signOut).toBeFocused();
+  await expect(title).toHaveValue("My unsaved draft");
+  await title.fill("Still editable");
+  await expect(title).toHaveValue("Still editable");
+});
