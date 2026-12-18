@@ -204,6 +204,31 @@ Chunks (`app/services/stacks_chunks.py`) are what built content will cite, and t
 
 When the text changes, a chunk whose hash is unchanged keeps its row and `id` and only moves; the rest are replaced. Changing these rules changes hashes and would flag every doc built from an existing source as stale, so `tests/fixtures/stacks/chunking.json` pins them.
 
+### Stage a PDF for Stacks
+
+Sign in and POST `{"content_type":"application/pdf"}` to
+`/workspaces/{workspace_id}/stacks/uploads`. The response contains an opaque
+`upload_id`, S3 `url`, form `fields`, `expires_in_seconds` (300), and
+`max_bytes` (20 MiB). Submit all fields unchanged to that URL as a multipart
+POST, with the file as the **last** field named `file`. Do not send a Quire
+bearer token to S3. A successful S3 response (normally 204) means **staged**,
+not imported. Nothing is added to the source list and no embedding job runs.
+
+The server signs a Signature V4 POST with a fresh key under `stacks-staging/{workspace_id}/`. S3's
+signed policy restricts the key, declared type, and object size (1 byte through
+20 MiB). The declared type does not verify the contents. The form is a temporary
+bearer capability: do not log it or persist it; it can be reused to overwrite
+that same key until it expires. A future importer must check ownership, size
+and actual PDF bytes and import a stable snapshot before creating any source.
+
+Use the existing S3 bucket and region configuration. The signing identity
+needs `s3:PutObject` on the bucket's `stacks-staging/*` objects. For a browser
+client allow POST in the bucket's CORS configuration for the exact trusted
+frontend origin(s). Keep the bucket private. Configure a lifecycle expiration
+for this staging prefix (e.g. one day; also expire noncurrent versions in a
+versioned bucket). Ticket expiry does **not** remove objects. This PR does not
+change bucket configuration; enable cleanup before using staging with real data.
+
 ## Migrations
 
 To create a new migration after changing a model:

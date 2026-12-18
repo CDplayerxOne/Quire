@@ -84,3 +84,15 @@ class StacksSourceRead(StacksSourceSummary):
     workspace_id: uuid.UUID
     text: str
     chunks: list[StacksChunkRead]
+
+
+class StacksUploadRequest(_Strict):
+    content_type: Literal["application/pdf"]
+
+
+class StacksUploadTicket(BaseModel):
+    upload_id: uuid.UUID
+    url: str
+    fields: dict[str, str]
+    expires_in_seconds: int
+    max_bytes: int

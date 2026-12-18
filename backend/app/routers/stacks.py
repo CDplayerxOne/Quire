@@ -13,8 +13,10 @@ from ..schemas.stacks import (
     StacksSourceRead,
     StacksSourceSummary,
     StacksSourceUpdate,
+    StacksUploadRequest,
+    StacksUploadTicket,
 )
-from ..services import stacks
+from ..services import stacks, stacks_uploads
 from ..services.workspace_access import (
     StacksSourceNotFoundError,
     WorkspaceNotFoundError,
@@ -79,3 +81,22 @@ def delete_source(source_id: uuid.UUID, session: SessionDep, user_id: UserId) ->
     source, _ = _source(session, user_id, source_id, for_update=True)
     stacks.delete_source(session, source)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/workspaces/{workspace_id}/stacks/uploads", response_model=StacksUploadTicket)
+def start_upload(
+    workspace_id: uuid.UUID,
+    body: StacksUploadRequest,
+    session: SessionDep,
+    user_id: UserId,
+    response: Response,
+) -> StacksUploadTicket:
+    """Get a temporary S3 POST form; uploading does not create a source yet."""
+    _workspace(session, user_id, workspace_id)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return stacks_uploads.pdf_upload_ticket(workspace_id)
+    except stacks_uploads.UploadSigningError as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Upload signing unavailable"
+        ) from error
