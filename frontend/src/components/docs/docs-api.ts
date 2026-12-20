@@ -75,6 +75,10 @@ export function docsHref(workspaceId: string): string {
   return `/docs?workspace=${segment(workspaceId)}`;
 }
 
+export function stacksHref(workspaceId: string): string {
+  return `/stacks?workspace=${segment(workspaceId)}`;
+}
+
 export function docHref(docId: string): string {
   return `/docs/${segment(docId)}`;
 }

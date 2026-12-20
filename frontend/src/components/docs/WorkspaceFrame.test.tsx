@@ -30,7 +30,7 @@ describe("WorkspaceFrame", () => {
       "aria-current",
       "page",
     );
-    expect(within(rail).getByRole("link", { name: "Stacks" })).toHaveAttribute("href", "/stacks");
+    expect(within(rail).getByRole("link", { name: "Stacks" })).toHaveAttribute("href", "/stacks?workspace=w%202");
     expect(within(rail).getByRole("button", { name: "Account" })).toHaveTextContent("SL");
     expect(within(screen.getByRole("main")).getByRole("heading", { name: "Page" })).toBeVisible();
   });
