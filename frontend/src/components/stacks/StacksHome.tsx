@@ -1,0 +1,152 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+
+import { SignInAgain } from "@/components/docs/SignInAgain";
+import { WorkspaceFrame } from "@/components/docs/WorkspaceFrame";
+import { stacksHref, useWorkspaces, type Workspace } from "@/components/docs/docs-api";
+import { NewDocError, useNewDoc } from "@/components/docs/new-doc";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { apiFetch, ApiError } from "@/lib/api";
+
+interface SourceSummary {
+  id: string;
+  title: string;
+  kind: string;
+  chunk_count: number;
+}
+
+function LoadError({
+  error,
+  next,
+  retry,
+  label,
+}: {
+  error: unknown;
+  next: string;
+  retry: () => void;
+  label: string;
+}) {
+  if (error instanceof ApiError && error.status === 401) {
+    return (
+      <p role="alert">
+        Your session ended. <SignInAgain next={next} />.
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <p role="alert">Couldn&apos;t load {label}. Check your connection and try again.</p>
+      <Button type="button" variant="secondary" size="lg" onClick={retry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+export function StacksHome({
+  workspaceId,
+  accountName,
+}: {
+  workspaceId?: string;
+  accountName?: string;
+}) {
+  const spaces = useWorkspaces();
+  const current = spaces.data?.find((w) => w.id === workspaceId) ?? spaces.data?.[0];
+  const id = current?.id;
+  const next = id ? stacksHref(id) : workspaceId ? stacksHref(workspaceId) : "/stacks";
+  const newDoc = useNewDoc(id);
+
+  return (
+    <WorkspaceFrame
+      active="stacks"
+      current={current ?? null}
+      workspaces={spaces.data ?? []}
+      accountName={accountName}
+      location="Stacks"
+      onNewDoc={() => newDoc.mutate()}
+      newDocPending={newDoc.isPending}
+    >
+      <div className="mx-auto flex w-full max-w-[880px] min-w-0 flex-col items-start gap-6 px-4 py-8 sm:px-8">
+        <h1 className="text-[34px] leading-[1.05] font-semibold tracking-[-0.02em] text-fg sm:text-5xl">
+          Stacks
+        </h1>
+        {newDoc.isError && <NewDocError error={newDoc.error} next={next} />}
+        {spaces.isPending ? (
+          <p role="status">Loading workspaces…</p>
+        ) : spaces.isError ? (
+          <LoadError
+            error={spaces.error}
+            next={next}
+            retry={() => void spaces.refetch()}
+            label="workspaces"
+          />
+        ) : !current ? (
+          <div className="flex flex-col items-start gap-3">
+            <p>A workspace holds your docs and sources.</p>
+            <Link href="/docs" className={buttonVariants({ variant: "secondary", size: "lg" })}>
+              Create a workspace
+            </Link>
+          </div>
+        ) : (
+          <WorkspaceSources workspace={current} />
+        )}
+      </div>
+    </WorkspaceFrame>
+  );
+}
+
+function WorkspaceSources({ workspace }: { workspace: Workspace }) {
+  const sources = useQuery({
+    queryKey: ["stacks", workspace.id],
+    queryFn: ({ signal }) =>
+      apiFetch<SourceSummary[]>(`/workspaces/${encodeURIComponent(workspace.id)}/stacks`, {
+        signal,
+      }),
+  });
+  if (sources.isPending) return <p role="status">Loading sources…</p>;
+  if (sources.isError)
+    return (
+      <LoadError
+        error={sources.error}
+        next={stacksHref(workspace.id)}
+        retry={() => void sources.refetch()}
+        label="sources"
+      />
+    );
+  if (!sources.data.length) return <p>No sources yet.</p>;
+  return <SourceTable workspace={workspace} sources={sources.data} />;
+}
+
+function SourceTable({ workspace, sources }: { workspace: Workspace; sources: SourceSummary[] }) {
+  return (
+    <table className="w-full table-fixed border-collapse bg-surface-1 text-left text-sm">
+      <caption className="sr-only">Sources in {workspace.name}</caption>
+      <thead className="bg-surface-3 text-fg">
+        <tr>
+          <th scope="col" className="w-1/2 px-3 py-3">
+            Source
+          </th>
+          <th scope="col" className="px-2 py-3">
+            Type
+          </th>
+          <th scope="col" className="px-2 py-3 text-right">
+            Chunks
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {sources.map((source) => (
+          <tr key={source.id} className="border-b border-line">
+            <th scope="row" className="px-3 py-3 font-medium text-fg [overflow-wrap:anywhere]">
+              {source.title}
+            </th>
+            <td className="px-2 py-3 text-body">{source.kind === "text" ? "Text" : source.kind}</td>
+            <td className="px-2 py-3 text-right tabular-nums text-body">{source.chunk_count}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

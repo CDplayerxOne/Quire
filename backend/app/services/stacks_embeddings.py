@@ -1,0 +1,83 @@
+"""Stack chunk and query embeddings. Not used by the legacy Gemini index."""
+
+import math
+import os
+from typing import Literal
+
+import httpx
+
+MODEL = "voyage-4-lite"
+DIMENSIONS = 1024
+MAX_BATCH = 32
+MAX_TEXT_LENGTH = 2000
+
+
+class EmbeddingError(RuntimeError):
+    """Safe to display: never include the source text, provider body or API key."""
+
+
+def embed(
+    texts: list[str],
+    *,
+    input_type: Literal["query", "document"],
+    transport: httpx.BaseTransport | None = None,
+) -> list[list[float]]:
+    """Embed one bounded batch. Return vectors in the same order or raise, never partial results."""
+    if input_type not in ("document", "query"):
+        raise ValueError("Use document or query for input_type.")
+    if not isinstance(texts, list) or not 1 <= len(texts) <= MAX_BATCH:
+        raise ValueError("Supply between 1 and 32 texts.")
+    if any(
+        not isinstance(t, str)
+        or not t.strip()
+        or len(t) > MAX_TEXT_LENGTH
+        or any(0xD800 <= ord(c) <= 0xDFFF for c in t)
+        for t in texts
+    ):
+        raise ValueError("Each text must contain valid Unicode and 1–2000 nonblank characters.")
+    key = os.getenv("VOYAGE_API_KEY", "")
+    if not key or not all("!" <= c <= "~" for c in key):
+        raise EmbeddingError("Set a valid VOYAGE_API_KEY for Stacks embeddings.")
+
+    try:
+        with httpx.Client(transport=transport, timeout=httpx.Timeout(30, connect=5)) as client:
+            response = client.post(
+                "https://api.voyageai.com/v1/embeddings",
+                headers={"Authorization": f"Bearer {key}"},
+                json={
+                    "model": MODEL,
+                    "input": texts,
+                    "input_type": input_type,
+                    "output_dimension": DIMENSIONS,
+                    "output_dtype": "float",
+                    "truncation": False,
+                },
+            )
+    except httpx.HTTPError:
+        raise EmbeddingError("Voyage embedding request failed.") from None
+    if response.status_code != 200:
+        raise EmbeddingError(f"Voyage embedding request failed (HTTP {response.status_code}).")
+
+    try:
+        payload = response.json()
+        if not isinstance(payload, dict) or payload.get("model") != MODEL:
+            raise ValueError
+        rows = payload["data"]
+        if not isinstance(rows, list) or len(rows) != len(texts):
+            raise ValueError
+        ordered: dict[int, list[float]] = {}
+        for row in rows:
+            index = row["index"]
+            if type(index) is not int or not 0 <= index < len(texts) or index in ordered:
+                raise ValueError
+            values = row["embedding"]
+            if not isinstance(values, list) or len(values) != DIMENSIONS:
+                raise ValueError
+            if not all(type(v) in (int, float) and math.isfinite(v) for v in values) or not any(
+                values
+            ):
+                raise ValueError
+            ordered[index] = [float(v) for v in values]
+        return [ordered[i] for i in range(len(texts))]
+    except (TypeError, ValueError, KeyError, OverflowError, RecursionError):
+        raise EmbeddingError("Voyage returned an invalid response.") from None
