@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useState } from "react";
 
 import { SignInAgain } from "@/components/docs/SignInAgain";
 import { WorkspaceFrame } from "@/components/docs/WorkspaceFrame";
@@ -10,12 +11,7 @@ import { NewDocError, useNewDoc } from "@/components/docs/new-doc";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch, ApiError } from "@/lib/api";
 
-interface SourceSummary {
-  id: string;
-  title: string;
-  kind: string;
-  chunk_count: number;
-}
+import { PasteTextSource, type SourceSummary } from "./PasteTextSource";
 
 function LoadError({
   error,
@@ -54,6 +50,26 @@ export function StacksHome({
 }) {
   const spaces = useWorkspaces();
   const current = spaces.data?.find((w) => w.id === workspaceId) ?? spaces.data?.[0];
+  return (
+    <ScopedStacks
+      key={current?.id ?? "none"}
+      {...{ spaces, current, workspaceId, accountName }}
+    />
+  );
+}
+
+function ScopedStacks({
+  spaces,
+  current,
+  workspaceId,
+  accountName,
+}: {
+  spaces: ReturnType<typeof useWorkspaces>;
+  current?: Workspace;
+  workspaceId?: string;
+  accountName?: string;
+}) {
+  const [dirty, setDirty] = useState(false);
   const id = current?.id;
   const next = id ? stacksHref(id) : workspaceId ? stacksHref(workspaceId) : "/stacks";
   const newDoc = useNewDoc(id);
@@ -65,6 +81,7 @@ export function StacksHome({
       workspaces={spaces.data ?? []}
       accountName={accountName}
       location="Stacks"
+      unsavedChanges={dirty}
       onNewDoc={() => newDoc.mutate()}
       newDocPending={newDoc.isPending}
     >
@@ -90,7 +107,14 @@ export function StacksHome({
             </Link>
           </div>
         ) : (
-          <WorkspaceSources workspace={current} />
+          <>
+            <PasteTextSource
+              workspaceId={current.id}
+              onDirty={setDirty}
+              blocked={newDoc.isPending}
+            />
+            <WorkspaceSources workspace={current} />
+          </>
         )}
       </div>
     </WorkspaceFrame>
