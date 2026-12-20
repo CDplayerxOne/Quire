@@ -274,3 +274,21 @@ DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/quire_test py
 ```
 
 The integration tests add and remove their own rows, but use a separate database from your development one.
+
+### Stacks embedding boundary (not yet connected)
+
+The server-side `app.services.stacks_embeddings.embed(texts, input_type="document")`
+embeds one batch of up to 32 Stacks chunks. Use `input_type="query"` for retrieval
+text. Each input must be nonblank and no longer than 2,000 Unicode code points;
+this local bound matches the chunk size used by Stacks. A batch is all-or-nothing, and
+results follow input order. Overlength inputs are never silently truncated.
+Only a caller of this function needs a server-side `VOYAGE_API_KEY`. Calling
+it sends the supplied texts to Voyage; startup and existing routes do not call it.
+Failures raise `EmbeddingError` without provider response bodies. No automatic retries.
+
+The [Voyage text embeddings API](https://docs.voyageai.com/docs/embeddings)
+uses `voyage-4-lite` here, which supports document and query modes and 1,024
+float dimensions. A future Stacks index must persist the model and dimension
+alongside the vectors and use the same space for retrieval. Do not write these
+vectors into the legacy 768-dimensional Gemini index or search that index with
+them. This adapter does not create an index, backfill data, or change search.
