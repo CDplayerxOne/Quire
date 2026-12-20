@@ -1,0 +1,47 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it, vi } from "vitest";
+import { server } from "@/test/msw";
+import { renderWithQuery } from "@/test/render";
+import { StacksHome } from "./StacksHome";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
+it("does not offer to import into the fallback workspace on a stale link", async () => {
+  server.use(
+    http.get("*/api/backend/workspaces", () =>
+      HttpResponse.json([{ public_id: "one", name: "First" }]),
+    ),
+    http.get("*/api/backend/workspaces/one/stacks", () =>
+      HttpResponse.json([]),
+    ),
+  );
+  renderWithQuery(<StacksHome workspaceId="gone" />);
+  expect(
+    await screen.findByText("Choose an available workspace to import a PDF."),
+  ).toBeVisible();
+  expect(screen.queryByLabelText("PDF file")).not.toBeInTheDocument();
+});
+
+it("does not carry a selected file across workspaces", async () => {
+  server.use(
+    http.get("*/api/backend/workspaces", () =>
+      HttpResponse.json([
+        { public_id: "one", name: "First" },
+        { public_id: "two", name: "Second" },
+      ]),
+    ),
+    http.get("*/api/backend/workspaces/:workspace/stacks", () =>
+      HttpResponse.json([]),
+    ),
+  );
+  const view = renderWithQuery(<StacksHome workspaceId="one" />);
+  await userEvent.upload(
+    await screen.findByLabelText("PDF file"),
+    new File(["%PDF-fixture"], "notes.pdf", { type: "application/pdf" }),
+  );
+  expect(screen.getByRole("button", { name: "Import PDF" })).toBeEnabled();
+  view.rerender(<StacksHome workspaceId="two" />);
+  expect(screen.getByRole("button", { name: "Import PDF" })).toBeDisabled();
+});

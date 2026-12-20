@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
+import { PdfImport } from "./PdfImport";
 import { SignInAgain } from "@/components/docs/SignInAgain";
 import { WorkspaceFrame } from "@/components/docs/WorkspaceFrame";
 import { stacksHref, useWorkspaces, type Workspace } from "@/components/docs/docs-api";
@@ -73,6 +74,11 @@ export function StacksHome({
         <h1 className="text-[34px] leading-[1.05] font-semibold tracking-[-0.02em] text-fg sm:text-5xl">
           Stacks
         </h1>
+        {current && (!workspaceId || current.id === workspaceId) ? (
+          <PdfImport key={current.id} workspaceId={current.id} />
+        ) : current ? (
+          <p>Choose an available workspace to import a PDF.</p>
+        ) : null}
         {newDoc.isError && <NewDocError error={newDoc.error} next={next} />}
         {spaces.isPending ? (
           <p role="status">Loading workspaces…</p>
