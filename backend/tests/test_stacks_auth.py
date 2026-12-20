@@ -14,6 +14,7 @@ SOURCE = uuid.uuid4()
     ("method", "path", "body"),
     [
         ("GET", f"/workspaces/{WORKSPACE}/stacks", None),
+        ("POST", f"/workspaces/{WORKSPACE}/stacks/uploads", {"content_type": "application/pdf"}),
         (
             "POST",
             f"/workspaces/{WORKSPACE}/stacks",

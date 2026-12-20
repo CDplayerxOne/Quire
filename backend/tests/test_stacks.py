@@ -354,3 +354,52 @@ def test_deleting_a_workspace_deletes_its_sources(ada: Person, db_engine: Engine
             ).first()
             is None
         )
+
+
+def test_pdf_upload_ticket_is_owner_scoped_and_does_not_create_a_source(
+    ada: Person, bob: Person, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.stacks_uploads import pdf_s3_client
+
+    calls = []
+
+    def presign(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"url": "https://storage.invalid", "fields": {"key": kwargs["Key"]}}
+
+    monkeypatch.setattr(pdf_s3_client(), "generate_presigned_post", presign)
+    workspace = ada.workspace()
+    path = f"/workspaces/{workspace}/stacks/uploads"
+    body = {"content_type": "application/pdf"}
+    assert bob.request("POST", path, body).status_code == 404
+    assert (
+        ada.request("POST", f"/workspaces/{uuid.uuid4()}/stacks/uploads", body).status_code == 404
+    )
+    for invalid in [{"content_type": "text/html"}, {**body, "key": "other"}, {}]:
+        assert ada.request("POST", path, invalid).status_code == 422
+    assert not calls
+    response = ada.request("POST", path, body)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    ticket = response.json()
+    assert ticket["fields"]["key"] == f"stacks-staging/{workspace}/{ticket['upload_id']}.pdf"
+    assert ticket["url"] == "https://storage.invalid"
+    assert len(calls) == 1
+    assert ada.request("GET", f"/workspaces/{workspace}/stacks").json() == []
+
+
+def test_pdf_signer_unavailable(ada: Person, monkeypatch: pytest.MonkeyPatch) -> None:
+    from botocore.exceptions import NoCredentialsError
+
+    from app.services.stacks_uploads import pdf_s3_client
+
+    def unavailable(**kwargs: Any) -> None:
+        raise NoCredentialsError()
+
+    monkeypatch.setattr(pdf_s3_client(), "generate_presigned_post", unavailable)
+    workspace = ada.workspace()
+    response = ada.request(
+        "POST", f"/workspaces/{workspace}/stacks/uploads", {"content_type": "application/pdf"}
+    )
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Upload signing unavailable"}
