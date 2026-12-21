@@ -10,6 +10,8 @@ import { NewDocError, useNewDoc } from "@/components/docs/new-doc";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch, ApiError } from "@/lib/api";
 
+import { sourceHref } from "./stacks-api";
+
 interface SourceSummary {
   id: string;
   title: string;
@@ -139,8 +141,13 @@ function SourceTable({ workspace, sources }: { workspace: Workspace; sources: So
       <tbody>
         {sources.map((source) => (
           <tr key={source.id} className="border-b border-line">
-            <th scope="row" className="px-3 py-3 font-medium text-fg [overflow-wrap:anywhere]">
-              {source.title}
+            <th scope="row" className="px-3 py-0 font-medium text-fg [overflow-wrap:anywhere]">
+              <Link
+                href={sourceHref(source.id)}
+                className="-mx-1 inline-flex min-h-11 items-center rounded px-1 underline-offset-4 hover:underline"
+              >
+                {source.title}
+              </Link>
             </th>
             <td className="px-2 py-3 text-body">{source.kind === "text" ? "Text" : source.kind}</td>
             <td className="px-2 py-3 text-right tabular-nums text-body">{source.chunk_count}</td>
