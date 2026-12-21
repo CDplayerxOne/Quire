@@ -3,7 +3,8 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 
 from ..auth import get_current_user_id
 from ..db.database import SessionDep
@@ -17,6 +18,7 @@ from ..schemas.stacks import (
     StacksUploadTicket,
 )
 from ..services import stacks, stacks_uploads
+from ..services.stacks_index import get_embedding_transport, index_source
 from ..services.workspace_access import (
     StacksSourceNotFoundError,
     WorkspaceNotFoundError,
@@ -27,6 +29,7 @@ from ..services.workspace_access import (
 router = APIRouter(tags=["stacks"])
 
 UserId = Annotated[int, Depends(get_current_user_id)]
+EmbeddingTransport = Annotated[httpx.BaseTransport | None, Depends(get_embedding_transport)]
 
 
 def _workspace(session: SessionDep, user_id: int, workspace_id: uuid.UUID) -> Workspace:
@@ -58,9 +61,16 @@ def list_sources(
     status_code=status.HTTP_201_CREATED,
 )
 def add_source(
-    workspace_id: uuid.UUID, body: StacksSourceCreate, session: SessionDep, user_id: UserId
+    workspace_id: uuid.UUID,
+    body: StacksSourceCreate,
+    session: SessionDep,
+    user_id: UserId,
+    background_tasks: BackgroundTasks,
+    transport: EmbeddingTransport,
 ) -> StacksSourceRead:
-    return stacks.add_source(session, _workspace(session, user_id, workspace_id), body)
+    created = stacks.add_source(session, _workspace(session, user_id, workspace_id), body)
+    background_tasks.add_task(index_source, stacks.internal_id(session, created.id), transport)
+    return created
 
 
 @router.get("/stacks/{source_id}", response_model=StacksSourceRead)
@@ -70,10 +80,19 @@ def get_source(source_id: uuid.UUID, session: SessionDep, user_id: UserId) -> St
 
 @router.patch("/stacks/{source_id}", response_model=StacksSourceRead)
 def update_source(
-    source_id: uuid.UUID, body: StacksSourceUpdate, session: SessionDep, user_id: UserId
+    source_id: uuid.UUID,
+    body: StacksSourceUpdate,
+    session: SessionDep,
+    user_id: UserId,
+    background_tasks: BackgroundTasks,
+    transport: EmbeddingTransport,
 ) -> StacksSourceRead:
     source, workspace = _source(session, user_id, source_id, for_update=True)
-    return stacks.update_source(session, source, workspace, body)
+    assert source.id is not None
+    updated = stacks.update_source(session, source, workspace, body)
+    if updated.index_status == "pending":
+        background_tasks.add_task(index_source, source.id, transport)
+    return updated
 
 
 @router.delete("/stacks/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -81,6 +100,26 @@ def delete_source(source_id: uuid.UUID, session: SessionDep, user_id: UserId) ->
     source, _ = _source(session, user_id, source_id, for_update=True)
     stacks.delete_source(session, source)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/stacks/{source_id}/index",
+    response_model=StacksSourceRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def index_again(
+    source_id: uuid.UUID,
+    session: SessionDep,
+    user_id: UserId,
+    background_tasks: BackgroundTasks,
+    transport: EmbeddingTransport,
+) -> StacksSourceRead:
+    """Embed whatever chunks still lack a current vector, in the background."""
+    source, workspace = _source(session, user_id, source_id, for_update=True)
+    assert source.id is not None
+    result = stacks.mark_pending(session, source, workspace)
+    background_tasks.add_task(index_source, source.id, transport)
+    return result
 
 
 @router.post("/workspaces/{workspace_id}/stacks/uploads", response_model=StacksUploadTicket)

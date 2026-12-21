@@ -23,6 +23,7 @@ SOURCE = uuid.uuid4()
         ("GET", f"/stacks/{SOURCE}", None),
         ("PATCH", f"/stacks/{SOURCE}", {"title": "Notes"}),
         ("DELETE", f"/stacks/{SOURCE}", None),
+        ("POST", f"/stacks/{SOURCE}/index", None),
     ],
 )
 def test_stacks_endpoints_need_sign_in(
