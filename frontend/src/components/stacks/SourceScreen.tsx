@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { SignInAgain } from "@/components/docs/SignInAgain";
 import { WorkspaceFrame } from "@/components/docs/WorkspaceFrame";
@@ -40,8 +40,10 @@ export interface SourceScreenProps {
 
 /** One Stacks source in its workspace's frame: read it, index it again, remove it. */
 export function SourceScreen({ sourceId, accountName }: SourceScreenProps) {
-  const [removed, setRemoved] = useState(false);
-  // The fetch count when the source was first seen indexing, so polling stops after MAX_POLLS.
+  // The workspace a removed source was in, so the frame keeps it until the list opens.
+  const [removedFrom, setRemovedFrom] = useState<string | null>(null);
+  const removed = removedFrom !== null;
+  // The check count when the source was first seen indexing, so polling stops after MAX_POLLS.
   const pendingFrom = useRef<number | null>(null);
   const source = useQuery({
     queryKey: sourceKey(sourceId),
@@ -49,17 +51,37 @@ export function SourceScreen({ sourceId, accountName }: SourceScreenProps) {
     // Once it's gone, nothing should ask for it again before the page changes.
     enabled: !removed,
     refetchInterval: (query) => {
-      const { data, dataUpdateCount } = query.state;
+      const { data, dataUpdateCount, errorUpdateCount } = query.state;
       if (data?.index_status !== "pending") {
         pendingFrom.current = null;
         return false;
       }
-      pendingFrom.current ??= dataUpdateCount;
-      return dataUpdateCount - pendingFrom.current < MAX_POLLS ? POLL_MS : false;
+      // Failed checks count too: a server that keeps failing mustn't be asked forever.
+      const checks = dataUpdateCount + errorUpdateCount;
+      pendingFrom.current ??= checks;
+      return checks - pendingFrom.current < MAX_POLLS ? POLL_MS : false;
     },
   });
   const workspaces = useWorkspaces();
   const list = workspaces.data ?? [];
+
+  if (removed) {
+    return (
+      <WorkspaceFrame
+        active="stacks"
+        workspaces={list}
+        current={list.find((w) => w.id === removedFrom) ?? null}
+        accountName={accountName}
+        location="Stacks"
+      >
+        <Column>
+          <p role="status" className="text-body">
+            Removed from Stacks.
+          </p>
+        </Column>
+      </WorkspaceFrame>
+    );
+  }
 
   if (source.data) {
     return (
@@ -68,7 +90,7 @@ export function SourceScreen({ sourceId, accountName }: SourceScreenProps) {
         workspaces={list}
         current={list.find((w) => w.id === source.data.workspace_id) ?? null}
         accountName={accountName}
-        onRemoved={() => setRemoved(true)}
+        onRemoved={() => setRemovedFrom(source.data.workspace_id)}
       />
     );
   }
@@ -237,6 +259,7 @@ function RemoveSource({
   onRemoved: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const questionId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   // Where focus goes once the next render has put it on the page.
@@ -279,8 +302,13 @@ function RemoveSource({
   }
 
   return (
-    <div className="flex w-full flex-col items-start gap-3 border-t border-line pt-6">
-      <p className="text-sm text-fg [overflow-wrap:anywhere]">
+    // Focus opens on Cancel, so the group carries the question as its name.
+    <div
+      role="group"
+      aria-labelledby={questionId}
+      className="flex w-full flex-col items-start gap-3 border-t border-line pt-6"
+    >
+      <p id={questionId} className="text-sm text-fg [overflow-wrap:anywhere]">
         Remove “{source.title}” from Stacks? This can&apos;t be undone.
       </p>
       <div className="flex flex-wrap gap-3">

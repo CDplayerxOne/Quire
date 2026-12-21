@@ -193,6 +193,24 @@ describe("SourceScreen, indexing", () => {
     expect(reads).toBe(41);
     expect(screen.getByRole("status")).toHaveTextContent("Indexing…");
   });
+
+  it("counts failed checks toward the limit too", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    serve();
+    server.use(
+      http.get("*/api/backend/stacks/s1", () => {
+        reads += 1;
+        return reads === 1
+          ? HttpResponse.json({ ...SOURCE, index_status: "pending" })
+          : HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    renderSource();
+    expect(await screen.findByRole("status")).toHaveTextContent("Indexing…");
+    for (let i = 0; i < 50; i++) await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(reads).toBe(41);
+  });
 });
 
 describe("SourceScreen, removing", () => {
@@ -209,10 +227,11 @@ describe("SourceScreen, removing", () => {
     const trigger = await screen.findByRole("button", { name: "Remove from Stacks" });
     await userEvent.click(trigger);
 
-    expect(
-      screen.getByText("Remove “Lecture 8: Paging” from Stacks? This can't be undone."),
-    ).toBeInTheDocument();
-    const cancel = screen.getByRole("button", { name: "Cancel" });
+    // Focus lands on Cancel, so the question has to be the name of the group it's in.
+    const question = screen.getByRole("group", {
+      name: "Remove “Lecture 8: Paging” from Stacks? This can't be undone.",
+    });
+    const cancel = within(question).getByRole("button", { name: "Cancel" });
     expect(cancel).toHaveFocus();
     await userEvent.click(cancel);
 
@@ -244,6 +263,12 @@ describe("SourceScreen, removing", () => {
       expect(deletes).toBe(1);
       expect(queryClient.getQueryState(["stacks", "w2"])?.isInvalidated).toBe(true);
       expect(queryClient.getQueryData(sourceKey("s1"))).toBeUndefined();
+      // Until the list opens, the page says what happened rather than "Loading source…".
+      expect(screen.getByRole("status")).toHaveTextContent("Removed from Stacks.");
+      expect(screen.queryByText("Loading source…")).not.toBeInTheDocument();
+      expect(
+        within(screen.getByRole("banner")).getByRole("button", { name: "Operating systems" }),
+      ).toBeInTheDocument();
     },
   );
 
