@@ -185,3 +185,27 @@ it("asks about the source draft, not a doc, before the rail leaves", async () =>
   expect(screen.getByLabelText("Title")).toHaveValue("Lecture");
   confirm.mockRestore();
 });
+
+it("keeps the draft and offers a way back when the session ends while adding", async () => {
+  serveWorkspaces();
+  server.use(
+    http.get("*/api/backend/workspaces/one/stacks", () => HttpResponse.json([])),
+    http.post("*/api/backend/workspaces/one/stacks", () =>
+      HttpResponse.json({ detail: "Your session ended. Sign in again." }, { status: 401 }),
+    ),
+  );
+  renderWithQuery(<StacksHome workspaceId="one" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Paste text" }));
+  await userEvent.type(screen.getByLabelText("Title"), "Lecture");
+  await userEvent.type(screen.getByLabelText("Source text"), "My notes");
+  await userEvent.click(screen.getByRole("button", { name: "Add source" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "Your session ended and the source wasn't added. Copy your draft to keep it. Sign in again.",
+  );
+  expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+    "href",
+    "/sign-in?callbackURL=%2Fstacks%3Fworkspace%3Done",
+  );
+  expect(screen.getByLabelText("Source text")).toHaveValue("My notes");
+});

@@ -236,7 +236,8 @@ export function PasteTextSource({
             <p role="alert" className="text-sm text-body">
               {failure === 401 ? (
                 <>
-                  Your session ended. Copy your draft before you{" "}
+                  Your session ended and the source wasn&apos;t added. Copy
+                  your draft to keep it.{" "}
                   <SignInAgain next={stacksHref(workspaceId)} />.
                 </>
               ) : failure === 422 ? (
