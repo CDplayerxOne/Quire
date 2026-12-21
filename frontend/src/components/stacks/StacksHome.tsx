@@ -125,6 +125,9 @@ function WorkspaceSources({ workspace }: { workspace: Workspace }) {
   return <SourceTable workspace={workspace} sources={sources.data} />;
 }
 
+/** How each kind of source reads in the Type column. */
+const KIND_LABELS: Record<string, string> = { text: "Text", pdf: "PDF" };
+
 function SourceTable({ workspace, sources }: { workspace: Workspace; sources: SourceSummary[] }) {
   return (
     <table className="w-full table-fixed border-collapse bg-surface-1 text-left text-sm">
@@ -148,7 +151,7 @@ function SourceTable({ workspace, sources }: { workspace: Workspace; sources: So
             <th scope="row" className="px-3 py-3 font-medium text-fg [overflow-wrap:anywhere]">
               {source.title}
             </th>
-            <td className="px-2 py-3 text-body">{source.kind === "text" ? "Text" : source.kind}</td>
+            <td className="px-2 py-3 text-body">{KIND_LABELS[source.kind] ?? source.kind}</td>
             <td className="px-2 py-3 text-right tabular-nums text-body">{source.chunk_count}</td>
           </tr>
         ))}

@@ -77,7 +77,7 @@ for (const scenario of ["lost completion", "failed transfer"] as const) {
       await page.getByRole("button", { name: "Retry import" }).click();
       await expect(page.getByText("PDF added to Stacks.")).toBeVisible();
       await expect(
-        page.getByRole("row", { name: "Datapath pdf 2" }),
+        page.getByRole("row", { name: "Datapath PDF 2" }),
       ).toHaveCount(1);
       expect(calls).toEqual(["ticket", "transfer", "complete", "complete"]);
     }
