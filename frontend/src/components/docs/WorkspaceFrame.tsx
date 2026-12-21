@@ -22,6 +22,8 @@ export interface WorkspaceFrameProps {
   newDocPending?: boolean;
   /** True while the page holds edits that leaving would drop: its links ask first. */
   unsavedChanges?: boolean;
+  /** What leaving asks when there are unsaved changes; the doc's question by default. */
+  leaveMessage?: string;
   children: ReactNode;
 }
 
@@ -39,11 +41,12 @@ export function WorkspaceFrame({
   onNewDoc,
   newDocPending,
   unsavedChanges = false,
+  leaveMessage,
   children,
 }: WorkspaceFrameProps) {
   const [signingOut, setSigningOut] = useState(false);
   // Every link and button in the frame that leaves the page asks through this.
-  const canLeave = () => !signingOut && confirmLeave(unsavedChanges);
+  const canLeave = () => !signingOut && confirmLeave(unsavedChanges, leaveMessage);
 
   return (
     <AppShell

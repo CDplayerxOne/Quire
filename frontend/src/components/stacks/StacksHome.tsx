@@ -13,6 +13,10 @@ import { apiFetch, ApiError } from "@/lib/api";
 
 import { PasteTextSource, type SourceSummary } from "./PasteTextSource";
 
+/** Leaving with a paste-text draft drops a source, not doc edits. */
+const DRAFT_LEAVE_MESSAGE =
+  "You have a source draft that isn't added yet. Leave Stacks without adding it?";
+
 function LoadError({
   error,
   next,
@@ -82,6 +86,7 @@ function ScopedStacks({
       accountName={accountName}
       location="Stacks"
       unsavedChanges={dirty}
+      leaveMessage={DRAFT_LEAVE_MESSAGE}
       onNewDoc={() => newDoc.mutate()}
       newDocPending={newDoc.isPending}
     >

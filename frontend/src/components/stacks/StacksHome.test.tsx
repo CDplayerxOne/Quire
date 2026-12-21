@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 
+import { createLinkRouter } from "@/test/link-router";
 import { server } from "@/test/msw";
 import { renderWithQuery } from "@/test/render";
 import { StacksHome } from "./StacksHome";
@@ -161,4 +162,26 @@ it("refreshes the originating list after a lost write reply without replaying th
   expect(screen.getByRole("alert")).toHaveTextContent("Check the source list");
   expect(screen.getByLabelText("Source text")).toHaveValue("Keep my draft");
   expect(attempts).toBe(1);
+});
+
+it("asks about the source draft, not a doc, before the rail leaves", async () => {
+  serveWorkspaces();
+  server.use(http.get("*/api/backend/workspaces/one/stacks", () => HttpResponse.json([])));
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const router = createLinkRouter();
+  const WithRouter = router.wrapper;
+  renderWithQuery(
+    <WithRouter>
+      <StacksHome workspaceId="one" />
+    </WithRouter>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Paste text" }));
+  await userEvent.type(screen.getByLabelText("Title"), "Lecture");
+  await userEvent.click(screen.getByRole("link", { name: "Docs" }));
+  expect(confirm).toHaveBeenCalledWith(
+    "You have a source draft that isn't added yet. Leave Stacks without adding it?",
+  );
+  expect(router.push).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Title")).toHaveValue("Lecture");
+  confirm.mockRestore();
 });

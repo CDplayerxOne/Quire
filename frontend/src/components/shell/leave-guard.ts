@@ -8,8 +8,8 @@ export type CanLeave = () => boolean;
  * Asks before leaving only when something is unsaved. The browser's own confirm:
  * it's synchronous, which a link's onNavigate needs, and accessible as it is.
  */
-export function confirmLeave(unsaved: boolean): boolean {
-  return !unsaved || window.confirm(LEAVE_MESSAGE);
+export function confirmLeave(unsaved: boolean, message: string = LEAVE_MESSAGE): boolean {
+  return !unsaved || window.confirm(message);
 }
 
 /**
