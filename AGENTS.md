@@ -21,12 +21,9 @@ If a request conflicts with SPEC.md or DESIGN.md, say so and ask rather than sil
 
 ```
 backend/     FastAPI + SQLModel + Alembic (Python 3.11+). Postgres with pgvector, S3 uploads, RAG pipeline.
-  app/claude_models.py  every AI model id (Claude, and Voyage AI for Stacks embeddings)
-  app/routers/    docs, stacks (Quire); users, workspaces, chats, messages, files (RE:ZERO endpoints)
+  app/routers/    users, workspaces, chats, messages, files (RE:ZERO endpoints)
   app/services/   claude.py (clients from the user's key, replies, titles), api_keys.py (encrypted keys),
-                  docs.py, anchors.py, stacks.py, stacks_chunks.py (chunks + hashes), stacks_uploads.py,
-                  stacks_embeddings.py (Voyage AI, not connected yet),
-                  RAG.py, document_processor.py, embeddings.py (legacy chat: chunking + Gemini embeddings)
+                  RAG.py (chat turns), document_processor.py, embeddings.py (chunking + Gemini embeddings: reusable for Stacks)
   migrations/     Alembic versions
 frontend/    Next.js 16 (App Router) + React 19 + Tailwind v4 + TanStack Query + lucide-react
   src/app/        placeholder home, sign-in (Better Auth), api/auth, dev/shell preview
@@ -40,7 +37,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 | Area | Today (RE:ZERO) | Target (Quire) |
 |---|---|---|
 | Auth | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS) | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS). No Clerk. |
-| AI | Claude API with the user's own key for chat replies and titles; Google Gemini (`google-genai`) for the legacy chat's embeddings | Claude API, bring-your-own-key for now; Voyage AI embeddings for Stacks (decided 2026-12-15) |
+| AI | Claude API with the user's own key for chat replies and titles; Google Gemini (`google-genai`) for embeddings only | Claude API, bring-your-own-key for now; embeddings provider to be decided |
 | Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), sources in Stacks, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |
 | Look | shadcn defaults | DESIGN.md tokens (black and white, indigo accent) |
