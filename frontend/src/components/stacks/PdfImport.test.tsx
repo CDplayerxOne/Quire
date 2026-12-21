@@ -45,3 +45,16 @@ it("does not carry a selected file across workspaces", async () => {
   view.rerender(<StacksHome workspaceId="two" />);
   expect(screen.getByRole("button", { name: "Import PDF" })).toBeDisabled();
 });
+
+it("names PDF sources in plain words in the list", async () => {
+  server.use(
+    http.get("*/api/backend/workspaces", () =>
+      HttpResponse.json([{ public_id: "one", name: "First" }]),
+    ),
+    http.get("*/api/backend/workspaces/one/stacks", () =>
+      HttpResponse.json([{ id: "p", title: "Field notes", kind: "pdf", chunk_count: 2 }]),
+    ),
+  );
+  renderWithQuery(<StacksHome workspaceId="one" />);
+  expect(await screen.findByRole("row", { name: "Field notes PDF 2" })).toBeVisible();
+});
