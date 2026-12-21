@@ -210,6 +210,8 @@ describe("proxyToBackend", () => {
     [["docs", "a/../../files"]],
     [["docs", "a\\b"]],
     [["me", "x", ".."]],
+    [["stacks", "..", "files"]],
+    [["stacks", "s1/../../chats"]],
   ])("refuses dot segments and encoded slashes: %j", async (segments) => {
     const { deps, fetchMock } = setup();
     const response = await proxyToBackend(browserRequest("/docs/x"), segments, deps);
