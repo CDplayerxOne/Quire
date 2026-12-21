@@ -7,10 +7,9 @@ import { SignInAgain } from "@/components/docs/SignInAgain";
 import { WorkspaceFrame } from "@/components/docs/WorkspaceFrame";
 import { stacksHref, useWorkspaces, type Workspace } from "@/components/docs/docs-api";
 import { NewDocError, useNewDoc } from "@/components/docs/new-doc";
+import { sourceHref } from "@/components/stacks/stacks-api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch, ApiError } from "@/lib/api";
-
-import { sourceHref } from "./stacks-api";
 
 interface SourceSummary {
   id: string;
