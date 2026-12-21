@@ -193,6 +193,13 @@ Each change is a block outlined 1.5px in the inserted-line colour, with a header
 ### Widgets
 A container of `--q-surface-2` with a 1px `--q-line` border, radius 14 and padding 24px 28px. Widgets get the theme tokens injected as CSS variables (see SPEC §5) and must look native in both themes.
 
+### Stacks source (proposed)
+One source on its own page (`/stacks/<id>`), in its workspace's frame with Stacks active and "Stacks" as the location. The content sits in the 680px reading column: a **Back to Stacks** link (44px tall) to that workspace's list, the title in the doc title's type, a muted meta line ("PDF · 12 chunks"), the index status, then the source's text. The text shows as plain text in the reading body type with its line breaks kept, never as markdown: citation offsets point into this exact text.
+
+- **Status:** plain text in a `role="status"` line, no status colour: "Indexing…", "Indexed" or "Not indexed". "Not indexed" adds the reason in `--q-text-body` and **Index again** (secondary, 44px), which reads "Indexing…" while it's sent. While a source is indexing, the page checks again every 3 seconds, for at most 2 minutes. When the server doesn't report a status, the line isn't shown.
+- **Remove from Stacks** (secondary, 44px) sits at the end. It asks in place, below a 1px `--q-line` divider: "Remove “{title}” from Stacks? This can't be undone." with **Remove from Stacks** (destructive, "Removing…" while it's sent) and **Cancel** (secondary). Focus moves to Cancel when the question opens and back to the trigger when it's cancelled. Once removed (or already gone), the page goes back to the workspace's Stacks list. A failure keeps the question open with the reason below it.
+- Mockup 04 shows source details as a side panel beside the table. That panel is the later form, once the table has row selection; until then this page stands in for it.
+
 ### Stacks table
 A plain `<table>` with `--q-surface-1` background, a `--q-surface-3` header row, 1px row dividers, and the selected row in `--q-accent-surface`. Status column: plain text, except "may be stale", which uses the stale colour with a dot.
 
