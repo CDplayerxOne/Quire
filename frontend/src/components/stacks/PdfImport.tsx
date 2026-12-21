@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { SignInAgain } from "@/components/docs/SignInAgain";
+import { stacksHref } from "@/components/docs/docs-api";
 import { Button } from "@/components/ui/button";
 import { apiFetch, ApiError } from "@/lib/api";
 
@@ -46,7 +48,7 @@ export function PdfImport({ workspaceId }: { workspaceId: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ReactNode>("");
   useEffect(() => () => active.current?.abort(), []);
   const refresh = () =>
     cache.invalidateQueries({ queryKey: ["stacks", workspaceId], exact: true });
@@ -94,7 +96,11 @@ export function PdfImport({ workspaceId }: { workspaceId: string }) {
       if (signal.aborted) return;
       setStatus("");
       if (err instanceof ApiError && err.status === 401) {
-        setError("Your session ended. Sign in again before importing.");
+        setError(
+          <>
+            Your session ended. <SignInAgain next={stacksHref(workspaceId)} />.
+          </>,
+        );
       } else if (
         uploadId &&
         err instanceof ApiError &&

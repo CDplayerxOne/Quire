@@ -58,3 +58,26 @@ it("names PDF sources in plain words in the list", async () => {
   renderWithQuery(<StacksHome workspaceId="one" />);
   expect(await screen.findByRole("row", { name: "Field notes PDF 2" })).toBeVisible();
 });
+
+it("offers a way back to this workspace when the session ends before uploading", async () => {
+  server.use(
+    http.get("*/api/backend/workspaces", () =>
+      HttpResponse.json([{ public_id: "one", name: "First" }]),
+    ),
+    http.get("*/api/backend/workspaces/one/stacks", () => HttpResponse.json([])),
+    http.post("*/api/backend/workspaces/one/stacks/uploads", () =>
+      HttpResponse.json({ detail: "Your session ended. Sign in again." }, { status: 401 }),
+    ),
+  );
+  renderWithQuery(<StacksHome workspaceId="one" />);
+  await userEvent.upload(
+    await screen.findByLabelText("PDF file"),
+    new File(["%PDF-fixture"], "notes.pdf", { type: "application/pdf" }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Import PDF" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Your session ended.");
+  expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+    "href",
+    "/sign-in?callbackURL=%2Fstacks%3Fworkspace%3Done",
+  );
+});
