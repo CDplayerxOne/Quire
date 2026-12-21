@@ -26,6 +26,7 @@ Create a PostgreSQL database named `rezero` with the `pgvector` extension. See t
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
 BETTER_AUTH_URL=http://localhost:3000
 GENAI_API_KEY=...
+VOYAGE_API_KEY=...
 API_KEY_ENCRYPTION_KEYS=...
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
@@ -292,3 +293,19 @@ float dimensions. A future Stacks index must persist the model and dimension
 alongside the vectors and use the same space for retrieval. Do not write these
 vectors into the legacy 768-dimensional Gemini index or search that index with
 them. This adapter does not create an index, backfill data, or change search.
+
+### Stacks index
+
+Stacks sources are embedded with the boundary above so they can be searched later (there is no search endpoint yet: its scope is an open question in [SPEC §10](../docs/SPEC.md#10-decisions-and-open-questions)). `app/services/stacks_index.py` does the work as a FastAPI background task after a source is added or its text changes, and after `POST /stacks/{source_id}/index`. Without `VOYAGE_API_KEY` sources are still saved, and their status says indexing isn't set up.
+
+Each source has an `index_status`, with `index_error` and `indexed_at`, in list and read responses:
+
+| `index_status` | Means |
+|---|---|
+| `pending` | Waiting for or running its indexing task |
+| `indexed` | Every chunk has a vector from the current model; `indexed_at` is when it finished |
+| `failed` | Some chunks have no vector. `index_error` is fixed copy to show as is: "Indexing isn't set up on this server yet, so this source can't be searched. It's saved; choose Index again later." without a key, otherwise "Couldn't index this source. Choose Index again in a few minutes." |
+
+The task embeds only chunks without a vector or whose `embedding_model` isn't the current model, 32 per Voyage request, and saves each batch as it goes, so a failure keeps earlier batches and a retry sends only what's left. Chunks that keep their hash when the text changes keep their vectors. If the text changes while a task runs, the newer task sets the status. Vectors live in `stacks_chunk.embedding` (1,024 floats, HNSW cosine index) with the model that made them in `embedding_model`. Logs carry the source id and the error class only: never the key, chunk text or Voyage's response.
+
+`POST /stacks/{source_id}/index` (owner only, `404` otherwise) sets the status to `pending`, answers `202` with the source, and starts the task. Use it to retry a failed source, or one left `pending` because the API restarted mid-task (tasks run in the API process; there is no queue yet). Sources that existed before indexing start as `failed` with "Added before indexing existed. Choose Index again to index it." PDF imports are not indexed automatically yet; use the same endpoint for them.
