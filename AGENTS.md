@@ -21,6 +21,7 @@ If a request conflicts with SPEC.md or DESIGN.md, say so and ask rather than sil
 
 ```
 backend/     FastAPI + SQLModel + Alembic (Python 3.11+). Postgres with pgvector, S3 uploads, RAG pipeline.
+  app/claude_models.py  every AI model id (Claude, and Voyage AI for Stacks embeddings)
   app/routers/    me, workspaces, docs, stacks; chats, messages, files (RE:ZERO endpoints)
   app/services/   claude.py (clients from the user's key, replies, titles), api_keys.py (encrypted keys),
                   docs.py + anchors.py (docs, blocks, anchors), workspace_access.py (ownership checks),
