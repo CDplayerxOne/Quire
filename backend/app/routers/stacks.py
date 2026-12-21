@@ -6,6 +6,9 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 
+# Absolute, so it stays clear of the relative imports below that other branches edit.
+from app.services.stacks_index import get_embedding_transport, index_source
+
 from ..auth import get_current_user_id
 from ..db.database import SessionDep
 from ..db.models import StacksSource, Workspace
@@ -18,7 +21,6 @@ from ..schemas.stacks import (
     StacksUploadTicket,
 )
 from ..services import stacks, stacks_uploads
-from ..services.stacks_index import get_embedding_transport, index_source
 from ..services.workspace_access import (
     StacksSourceNotFoundError,
     WorkspaceNotFoundError,
