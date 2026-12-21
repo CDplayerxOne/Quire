@@ -383,3 +383,53 @@ def test_deleted_source_task_does_nothing(
 
     assert len(voyage.requests) == 1
     assert ada.request("GET", f"/stacks/{created['id']}").status_code == 404
+
+
+def test_a_stale_failure_does_not_overwrite_a_newer_success(
+    ada: Person, db_engine: Engine, voyage: FakeVoyage, monkeypatch: Any
+) -> None:
+    # Added without a key, so no chunk has a vector yet.
+    created = add_source(ada, ada.workspace(), sections(3))
+    monkeypatch.setenv("VOYAGE_API_KEY", SECRET_KEY)
+    source_id = internal_id(db_engine, created["id"])
+    newer = FakeVoyage()
+
+    def newer_task_finishes_first(number: int) -> None:
+        # Index again was chosen twice: the second task indexes everything
+        # while the first still waits on a Voyage request that then fails.
+        if number == 1:
+            index_source(source_id, httpx.MockTransport(newer.serve))
+
+    voyage.failures = {1: 500}
+    voyage.on_request = newer_task_finishes_first
+    response = ada.request("POST", f"/stacks/{created['id']}/index")
+
+    assert response.status_code == 202
+    assert len(voyage.requests) == 1 and len(newer.requests) == 1
+    assert all(row["vector"] is not None for row in chunk_rows(db_engine, created["id"]))
+    fetched = get(ada, created["id"])
+    assert fetched["index_status"] == "indexed"
+    assert fetched["index_error"] is None
+
+
+def test_an_unexpected_error_marks_failed_without_details_in_logs(
+    ada: Person,
+    db_engine: Engine,
+    voyage: FakeVoyage,
+    with_key: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def broken(_: int) -> None:
+        raise RuntimeError(f"{PROVIDER_SECRET} {SECRET_KEY}")
+
+    voyage.on_request = broken
+    caplog.set_level(logging.DEBUG)
+
+    created = add_source(ada, ada.workspace(), sections(2))
+
+    fetched = get(ada, created["id"])
+    assert fetched["index_status"] == "failed"
+    assert fetched["index_error"] == FAILED
+    assert "RuntimeError" in caplog.text
+    for secret in (PROVIDER_SECRET, SECRET_KEY):
+        assert secret not in caplog.text
