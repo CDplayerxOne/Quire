@@ -91,8 +91,10 @@ def update_source(
 ) -> StacksSourceRead:
     source, workspace = _source(session, user_id, source_id, for_update=True)
     assert source.id is not None
+    # Only new text needs indexing; a title change mustn't start a second task.
+    before = source.content_hash
     updated = stacks.update_source(session, source, workspace, body)
-    if updated.index_status == "pending":
+    if updated.content_hash != before:
         background_tasks.add_task(index_source, source.id, transport)
     return updated
 

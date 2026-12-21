@@ -412,6 +412,32 @@ def test_a_stale_failure_does_not_overwrite_a_newer_success(
     assert fetched["index_error"] is None
 
 
+def test_a_title_patch_does_not_start_indexing_while_a_task_runs(
+    ada: Person, db_engine: Engine, voyage: FakeVoyage, with_key: None
+) -> None:
+    created = add_source(ada, ada.workspace(), sections(3))
+    # As if a task were still embedding: pending, no vectors written yet.
+    with db_engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE stacks_chunk SET embedding = NULL, embedding_model = NULL"
+                " WHERE source_id = :id"
+            ),
+            {"id": internal_id(db_engine, created["id"])},
+        )
+        connection.execute(
+            text("UPDATE stacks_source SET index_status = 'pending' WHERE public_id = :id"),
+            {"id": created["id"]},
+        )
+    voyage.requests.clear()
+
+    renamed = ada.request("PATCH", f"/stacks/{created['id']}", {"title": "Renamed"})
+
+    assert renamed.status_code == 200
+    assert renamed.json()["index_status"] == "pending"
+    assert voyage.requests == []
+
+
 def test_an_unexpected_error_marks_failed_without_details_in_logs(
     ada: Person,
     db_engine: Engine,
