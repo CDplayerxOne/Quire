@@ -99,31 +99,54 @@ def _event(kind: str, data: dict[str, Any]) -> str:
     return f"event: {kind}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
 
 
-def text_stream(text: str, *, stop_reason: str = "end_turn") -> httpx2.Response:
+def text_stream(
+    text: str,
+    *,
+    stop_reason: str = "end_turn",
+    model: str = "claude-opus-5-5",
+    fallback_from: str | None = None,
+) -> httpx2.Response:
     """A streamed reply whose one text block is `text`, in the API's documented event shape.
 
     For variations on a recorded fixture (other structured output, an invalid
-    one) without a file for each.
+    one) without a file for each. With `fallback_from`, that model declined
+    before writing anything and `model` (a server-side fallback) wrote `text`:
+    the reply then starts with a `fallback` block, as the API sends it.
     """
     usage = {"input_tokens": 42, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
     message = {
         "id": "msg_fixture_text_stream",
         "type": "message",
         "role": "assistant",
-        "model": "claude-opus-5-5",
+        "model": model,
         "content": [],
         "stop_reason": None,
         "stop_sequence": None,
         "stop_details": None,
         "usage": {**usage, "output_tokens": 1},
     }
+    fallback = ""
+    index = 0
+    if fallback_from is not None:
+        block = {
+            "type": "fallback",
+            "from": {"model": fallback_from},
+            "to": {"model": model},
+            "trigger": {"type": "refusal", "category": None},
+        }
+        fallback = _event(
+            "content_block_start",
+            {"type": "content_block_start", "index": 0, "content_block": block},
+        ) + _event("content_block_stop", {"type": "content_block_stop", "index": 0})
+        index = 1
     body = (
         _event("message_start", {"type": "message_start", "message": message})
+        + fallback
         + _event(
             "content_block_start",
             {
                 "type": "content_block_start",
-                "index": 0,
+                "index": index,
                 "content_block": {"type": "text", "text": ""},
             },
         )
@@ -131,11 +154,11 @@ def text_stream(text: str, *, stop_reason: str = "end_turn") -> httpx2.Response:
             "content_block_delta",
             {
                 "type": "content_block_delta",
-                "index": 0,
+                "index": index,
                 "delta": {"type": "text_delta", "text": text},
             },
         )
-        + _event("content_block_stop", {"type": "content_block_stop", "index": 0})
+        + _event("content_block_stop", {"type": "content_block_stop", "index": index})
         + _event(
             "message_delta",
             {

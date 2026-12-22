@@ -23,7 +23,6 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from .. import claude_models
 from ..db.models import ComposeSession, Doc, ProposedChange, StacksSource, Workspace
 from ..schemas.compose import (
     ChangePayload,
@@ -255,13 +254,13 @@ def propose(
     # End the read: no transaction stays open while Claude works.
     session.rollback()
 
-    output = claude.compose_changes(
+    reply = claude.compose_changes(
         make_client(api_key),
         sources_json=compose_prompt.sources_context(texts) if texts else None,
         doc_json=compose_prompt.doc_context(title, blocks),
         prompt=body.prompt,
     )
-    message, usable = _usable_changes(output, blocks)
+    message, usable = _usable_changes(reply.output, blocks)
 
     # FOR SHARE: the doc can't be deleted while its changes are written.
     if (
@@ -300,7 +299,8 @@ def propose(
             change=item.payload.model_dump(mode="json"),
             summary=item.summary,
             prompt=body.prompt,
-            model=claude_models.COMPOSE.model,
+            # The column holds 64 characters; model ids are far shorter.
+            model=reply.model[:64],
             sources=picked,
             base_revision=revision,
         )

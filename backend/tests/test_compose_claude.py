@@ -9,7 +9,7 @@ import httpx2
 import pytest
 
 from app import claude_models
-from app.services.claude import ClaudeError, compose_changes
+from app.services.claude import ClaudeError, ComposeReply, compose_changes
 from app.services.compose_prompt import (
     INSTRUCTIONS,
     OUTPUT_SCHEMA,
@@ -67,7 +67,7 @@ def body(request: httpx2.Request) -> dict[str, Any]:
     return json.loads(request.content)
 
 
-def compose(recorder: ClaudeRecorder, sources: list[SourceText] | None = None) -> dict[str, Any]:
+def compose(recorder: ClaudeRecorder, sources: list[SourceText] | None = None) -> ComposeReply:
     return compose_changes(
         recorder.client(USER_KEY),
         sources_json=sources_context(sources) if sources else None,
@@ -79,14 +79,28 @@ def compose(recorder: ClaudeRecorder, sources: list[SourceText] | None = None) -
 def test_compose_returns_claudes_structured_output() -> None:
     recorder = ClaudeRecorder(sse_fixture("stream_compose"))
 
-    output = compose(recorder)
+    reply = compose(recorder)
 
-    assert output["message"].startswith("I shortened the intro")
-    assert [change["kind"] for change in output["changes"]] == [
+    assert reply.output["message"].startswith("I shortened the intro")
+    assert [change["kind"] for change in reply.output["changes"]] == [
         "edit_text",
         "insert_block",
         "delete_block",
     ]
+    assert reply.model == claude_models.COMPOSE.model
+
+
+def test_compose_names_the_fallback_model_that_answered() -> None:
+    # A server-side fallback ran after Compose's model declined: it wrote the changes.
+    output = json.dumps({"message": "Done.", "changes": []})
+    recorder = ClaudeRecorder(
+        text_stream(output, model="claude-opus-4-8", fallback_from=claude_models.COMPOSE.model)
+    )
+
+    reply = compose(recorder)
+
+    assert reply.output == {"message": "Done.", "changes": []}
+    assert reply.model == "claude-opus-4-8"
 
 
 def test_compose_request_shape() -> None:
