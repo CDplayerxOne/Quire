@@ -4,7 +4,7 @@ Guidance for any AI agent (or person) working in this repository. Read it fully 
 
 ## What this project is
 
-**Quire** is an AI-native platform for interactive documents: you put your sources in **Stacks**, build read-first docs from them block by block, and question them in the margin. It's being rebuilt from an earlier app, **RE:ZERO** (a workspace-based chat and RAG tool). Most code in the repo today is still RE:ZERO.
+**Quire** is an AI-native platform for interactive documents: you put your sources in **Stacks**, build read-first docs from them block by block, and question them in the margin. It's being rebuilt from an earlier app, **RE:ZERO** (a workspace-based chat and RAG tool). RE:ZERO's chat, files and Gemini embeddings are gone; its users and workspaces (`routers/workspaces.py`) remain.
 
 Read these before you start:
 
@@ -20,13 +20,14 @@ If a request conflicts with SPEC.md or DESIGN.md, say so and ask rather than sil
 ## Repository map
 
 ```
-backend/     FastAPI + SQLModel + Alembic (Python 3.11+). Postgres with pgvector, S3 uploads, RAG pipeline.
+backend/     FastAPI + SQLModel + Alembic (Python 3.11+). Postgres with pgvector, S3 uploads.
   app/claude_models.py  every AI model id (Claude, and Voyage AI for Stacks embeddings)
-  app/routers/    me, workspaces, docs, stacks; chats, messages, files (RE:ZERO endpoints)
-  app/services/   claude.py (clients from the user's key, replies, titles), api_keys.py (encrypted keys),
-                  docs.py + anchors.py (docs, blocks, anchors), workspace_access.py (ownership checks),
+  app/routers/    me, workspaces, docs, stacks, compose
+  app/services/   claude.py (clients from the user's key, Compose calls, reply and title helpers),
+                  api_keys.py (encrypted keys), docs.py + anchors.py (docs, blocks, anchors),
+                  workspace_access.py (ownership checks), compose.py + compose_prompt.py (Compose),
                   stacks.py, stacks_chunks.py (chunks + hashes), stacks_uploads.py (S3 staging),
-                  stacks_embeddings.py (Voyage AI); legacy: RAG.py, document_processor.py, embeddings.py (Gemini)
+                  stacks_embeddings.py (Voyage AI)
   migrations/     Alembic versions
 frontend/    Next.js 16 (App Router) + React 19 + Tailwind v4 + TanStack Query + lucide-react
   src/app/        placeholder home, sign-in (Better Auth), docs, stacks, settings, api/auth,
@@ -41,8 +42,8 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 | Area | Today (RE:ZERO) | Target (Quire) |
 |---|---|---|
 | Auth | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS) | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS). No Clerk. |
-| AI | Claude API with the user's own key for chat replies and titles; Google Gemini (`google-genai`) for the legacy chat's embeddings; a Voyage AI `embed()` for Stacks, not yet called | Claude API, bring-your-own-key for now; Voyage AI embeddings for Stacks (SPEC §10) |
-| Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), sources in Stacks, threads |
+| AI | Claude API with the user's own key for Compose; Voyage AI embeddings for Stacks sources | Claude API, bring-your-own-key for now; Voyage AI embeddings for Stacks (SPEC §10) |
+| Core object | Docs made of blocks, Stacks sources, Compose sessions and proposed changes (no threads yet) | Docs made of blocks (text, image, widget), sources in Stacks, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |
 | Look | shadcn defaults | DESIGN.md tokens (black and white, indigo accent) |
 
