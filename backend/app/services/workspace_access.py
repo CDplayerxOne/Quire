@@ -1,4 +1,4 @@
-"""Who may use a workspace, its docs and its Stacks sources.
+"""Who may use a workspace, its docs, its Stacks sources and its Compose sessions.
 
 Today only a workspace's owner may. Whether there will be workspace roles or
 per-doc sharing is still open (SPEC §10), so every new route checks access
@@ -12,7 +12,7 @@ import uuid
 
 from sqlmodel import Session, select
 
-from ..db.models import Doc, StacksSource, Workspace
+from ..db.models import ComposeSession, Doc, StacksSource, Workspace
 
 
 class WorkspaceNotFoundError(Exception):
@@ -24,6 +24,10 @@ class DocNotFoundError(Exception):
 
 
 class StacksSourceNotFoundError(Exception):
+    pass
+
+
+class ComposeSessionNotFoundError(Exception):
     pass
 
 
@@ -60,3 +64,14 @@ def owned_stacks_source(
     if row is None:
         raise StacksSourceNotFoundError
     return row
+
+
+def owned_compose_session(session: Session, user_id: int, session_id: uuid.UUID) -> ComposeSession:
+    compose_session = session.exec(
+        select(ComposeSession)
+        .join(Workspace, Workspace.id == ComposeSession.workspace_id)  # type: ignore[arg-type]
+        .where(ComposeSession.public_id == session_id, Workspace.user_id == user_id)
+    ).first()
+    if compose_session is None:
+        raise ComposeSessionNotFoundError
+    return compose_session
