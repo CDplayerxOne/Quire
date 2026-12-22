@@ -27,7 +27,8 @@ backend/     FastAPI + SQLModel + Alembic (Python 3.11+). Postgres with pgvector
                   api_keys.py (encrypted keys), docs.py + anchors.py (docs, blocks, anchors),
                   workspace_access.py (ownership checks), compose.py + compose_prompt.py (Compose),
                   stacks.py, stacks_chunks.py (chunks + hashes), stacks_uploads.py (S3 staging),
-                  stacks_embeddings.py (Voyage AI)
+                  stacks_embeddings.py (Voyage AI), stacks_index.py (background indexing),
+                  auth_users.py (users from Better Auth tokens)
   migrations/     Alembic versions
 frontend/    Next.js 16 (App Router) + React 19 + Tailwind v4 + TanStack Query + lucide-react
   src/app/        placeholder home, sign-in (Better Auth), docs, stacks, settings, api/auth,

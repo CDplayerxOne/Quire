@@ -326,7 +326,8 @@ uses `voyage-4-lite` here, which supports document and query modes and 1,024
 float dimensions. A future Stacks index must persist the model and dimension
 alongside the vectors and use the same space for retrieval. Do not write these
 vectors into another model's index or search one with them (the older Gemini
-index was removed on 2026-12-22). This adapter does not create an index, backfill data, or change search.
+index was removed on 2026-12-22). This adapter does not create an index,
+backfill data, or change search.
 
 ### Stacks index
 

@@ -1,4 +1,4 @@
-"""Stack chunk and query embeddings. Not used by the legacy Gemini index."""
+"""Stack chunk and query embeddings (Voyage AI)."""
 
 import math
 import os
