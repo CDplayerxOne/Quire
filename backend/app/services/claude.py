@@ -10,6 +10,7 @@ ANTHROPIC_AUTH_TOKEN and any local profile. Routers get clients through the
 import json
 import logging
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 import anthropic
@@ -244,9 +245,24 @@ def write_title(client: anthropic.Anthropic, prompt: str) -> str | None:
 COMPOSE_UNUSABLE = "Compose couldn't propose a change this time. Try again."
 
 
+@dataclass(frozen=True)
+class ComposeReply:
+    """Claude's unvalidated output for Compose, and the model that wrote it."""
+
+    output: dict[str, Any]
+    # A server-side fallback may have answered instead of COMPOSE.model.
+    model: str
+
+
+def _model_that_answered(message: Any) -> str:
+    # After a fallback, the last fallback block names the model that wrote what follows it.
+    hops = [block.to.model for block in message.content if block.type == "fallback"]
+    return str(hops[-1] if hops else message.model)
+
+
 def compose_changes(
     client: anthropic.Anthropic, *, sources_json: str | None, doc_json: str, prompt: str
-) -> dict[str, Any]:
+) -> ComposeReply:
     """Ask Claude for changes to the open doc, as the JSON that OUTPUT_SCHEMA describes.
 
     The fixed instructions come first, then the picked sources and then the doc,
@@ -306,4 +322,4 @@ def compose_changes(
     if not isinstance(output, dict):
         logger.warning("Compose got output that isn't a JSON object (request %s)", request_id)
         raise ClaudeError(COMPOSE_UNUSABLE)
-    return output
+    return ComposeReply(output=output, model=_model_that_answered(final))

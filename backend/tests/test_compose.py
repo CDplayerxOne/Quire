@@ -215,6 +215,27 @@ def test_the_model_is_recorded(ada: Person, recorder: ClaudeRecorder, db_engine:
     assert stored(db_engine, session_id, ProposedChange.model) == ["claude-opus-5-5"] * 3
 
 
+def test_a_fallback_model_is_recorded_as_the_one_that_wrote_the_change(
+    ada: Person, recorder: ClaudeRecorder, db_engine: Engine
+) -> None:
+    doc = new_doc(ada)
+    output = {
+        "message": "Added one.",
+        "changes": [
+            {"kind": "insert_block", "after_block_id": B2, "markdown": "New.", "summary": "Added"}
+        ],
+    }
+    recorder.queue(
+        text_stream(json.dumps(output), model="claude-opus-4-8", fallback_from="claude-opus-5-5")
+    )
+
+    response = compose(ada, doc["id"])
+
+    assert response.status_code == 201, response.text
+    session_id = response.json()["session"]["id"]
+    assert stored(db_engine, session_id, ProposedChange.model) == ["claude-opus-4-8"]
+
+
 def test_only_picked_sources_are_sent(
     ada: Person, recorder: ClaudeRecorder, db_engine: Engine
 ) -> None:
