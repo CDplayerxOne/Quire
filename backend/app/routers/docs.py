@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from ..auth import get_current_user_id
 from ..db.database import SessionDep
 from ..db.models import Doc, Workspace
-from ..schemas.docs import DocCreate, DocRead, DocSummary, DocUpdate
+from ..schemas.docs import DocCreate, DocRead, DocSummary, DocUpdate, DocVersionRead
 from ..services import docs
 from ..services.workspace_access import (
     DocNotFoundError,
@@ -68,6 +68,12 @@ def update_doc(doc_id: uuid.UUID, body: DocUpdate, session: SessionDep, user_id:
         raise HTTPException(status.HTTP_409_CONFLICT, STALE_DETAIL) from error
     except DocNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Doc not found") from error
+
+
+@router.get("/docs/{doc_id}/history", response_model=list[DocVersionRead])
+def get_history(doc_id: uuid.UUID, session: SessionDep, user_id: UserId) -> list[DocVersionRead]:
+    doc, _ = _doc(session, user_id, doc_id)
+    return docs.history(session, doc)
 
 
 @router.delete("/docs/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)

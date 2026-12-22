@@ -1,12 +1,15 @@
-"""Creating, reading, replacing and deleting docs. Access checks are the caller's."""
+"""Creating, reading, replacing and deleting docs, and reading their history.
+
+Access checks are the caller's.
+"""
 
 from typing import Any
 
 from sqlalchemy import func, update
 from sqlmodel import Session, col, select
 
-from ..db.models import Doc, Workspace
-from ..schemas.docs import Block, DocCreate, DocRead, DocSummary, DocUpdate
+from ..db.models import Doc, DocVersion, Workspace
+from ..schemas.docs import Block, DocCreate, DocRead, DocSummary, DocUpdate, DocVersionRead
 from .workspace_access import DocNotFoundError
 
 
@@ -106,3 +109,25 @@ def update_doc(session: Session, doc: Doc, workspace: Workspace, body: DocUpdate
 def delete_doc(session: Session, doc: Doc) -> None:
     session.delete(doc)
     session.commit()
+
+
+def history(session: Session, doc: Doc) -> list[DocVersionRead]:
+    """The doc's history, newest first. Today it holds accepted Compose changes only."""
+    versions = session.exec(
+        select(DocVersion)
+        .where(DocVersion.doc_id == doc.id)
+        .order_by(col(DocVersion.revision).desc())
+    ).all()
+    return [
+        DocVersionRead.model_validate(
+            {
+                "id": version.public_id,
+                "revision": version.revision,
+                "kind": version.kind,
+                "prompt": version.prompt,
+                "summary": version.summary,
+                "created_at": version.created_at,
+            }
+        )
+        for version in versions
+    ]
