@@ -1,6 +1,9 @@
 """RE:ZERO's chat, messages, files and Gemini embeddings are gone (Compose replaces them)."""
 
+import os
 import re
+import subprocess
+import sys
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -64,6 +67,23 @@ def test_nothing_imports_google_genai() -> None:
     )
 
     assert importers == []
+
+
+def test_the_app_never_loads_google_genai() -> None:
+    # A fresh interpreter, because this process may have loaded it already. This
+    # catches indirect imports and spellings the source check above misses.
+    script = "import sys, app.main; print('google.genai' in sys.modules)"
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=BACKEND,
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "False"
 
 
 def test_google_genai_is_not_a_dependency() -> None:
