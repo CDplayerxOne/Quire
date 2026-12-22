@@ -1,0 +1,305 @@
+"""Compose's call to Claude, replayed from recorded responses (no network)."""
+
+import json
+import logging
+import uuid
+from typing import Any
+
+import httpx2
+import pytest
+
+from app import claude_models
+from app.services.claude import ClaudeError, compose_changes
+from app.services.compose_prompt import (
+    INSTRUCTIONS,
+    OUTPUT_SCHEMA,
+    SourceText,
+    doc_context,
+    sources_context,
+)
+
+from .claude_fakes import (
+    ClaudeRecorder,
+    connection_error,
+    fixture,
+    not_retried,
+    server_error,
+    sse_fixture,
+    text_stream,
+)
+
+USER_KEY = "sk-ant-api03-compose-key-not-real-0123456789AbCd"
+PROMPT = "Shorten the intro and add a section on Compose."
+DOC_TEXT = "Quire keeps your sources in Stacks."
+SOURCE_TEXT = "Compose proposes changes; the writer accepts or rejects each one."
+
+KEY_REJECTED = "Claude didn't accept your API key. Update it in settings."
+NO_PERMISSION = "Your API key can't use this model. Check its permissions in the Claude Console."
+RATE_LIMITED = "Your API key hit its rate limit. Wait a minute and try again."
+BUSY = "Claude is busy right now. Try again in a moment."
+UNREACHABLE = "Couldn't reach Claude. Try again."
+DECLINED = "Claude declined to answer this. Try rewording it."
+UNUSABLE = "Compose couldn't propose a change this time. Try again."
+BILLING = (
+    "There's a billing problem with your Claude account. Fix it in the Claude Console, "
+    "then try again."
+)
+
+BLOCK = uuid.UUID("0b6e1f2a-0000-4000-8000-000000000001")
+IMAGE = uuid.UUID("0b6e1f2a-0000-4000-8000-000000000003")
+SOURCE_A = SourceText(id=uuid.UUID("10000000-0000-4000-8000-000000000001"), title="A", text="a")
+SOURCE_B = SourceText(
+    id=uuid.UUID("20000000-0000-4000-8000-000000000002"), title="Notes", text=SOURCE_TEXT
+)
+
+
+def doc_json() -> str:
+    return doc_context(
+        "Notes",
+        [
+            {"id": str(BLOCK), "type": "text", "markdown": DOC_TEXT},
+            {"id": str(IMAGE), "type": "image", "src": "https://example.com/a.png", "alt": "A"},
+        ],
+    )
+
+
+def body(request: httpx2.Request) -> dict[str, Any]:
+    return json.loads(request.content)
+
+
+def compose(recorder: ClaudeRecorder, sources: list[SourceText] | None = None) -> dict[str, Any]:
+    return compose_changes(
+        recorder.client(USER_KEY),
+        sources_json=sources_context(sources) if sources else None,
+        doc_json=doc_json(),
+        prompt=PROMPT,
+    )
+
+
+def test_compose_returns_claudes_structured_output() -> None:
+    recorder = ClaudeRecorder(sse_fixture("stream_compose"))
+
+    output = compose(recorder)
+
+    assert output["message"].startswith("I shortened the intro")
+    assert [change["kind"] for change in output["changes"]] == [
+        "edit_text",
+        "insert_block",
+        "delete_block",
+    ]
+
+
+def test_compose_request_shape() -> None:
+    recorder = ClaudeRecorder(sse_fixture("stream_compose"))
+
+    compose(recorder, [SOURCE_B])
+
+    [request] = recorder.requests
+    assert request.url.path == "/v1/messages"
+    assert request.headers["authorization"] == f"Bearer {USER_KEY}"
+    sent = body(request)
+    assert sent["model"] == claude_models.COMPOSE.model
+    assert sent["max_tokens"] == claude_models.COMPOSE.max_tokens
+    assert sent["stream"] is True
+    assert sent["output_config"] == {
+        "effort": "medium",
+        "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+    }
+    assert "server-side-fallback-2026-07-01" in request.headers["anthropic-beta"].split(",")
+    assert sent["fallbacks"] == "default"
+    # Thinking is always on for this model; these settings are rejected.
+    for name in ("thinking", "budget_tokens", "temperature", "top_p", "top_k", "tools"):
+        assert name not in sent
+
+
+def test_compose_caches_the_sources_and_the_doc() -> None:
+    recorder = ClaudeRecorder(sse_fixture("stream_compose"))
+
+    compose(recorder, [SOURCE_B])
+
+    sent = body(recorder.requests[0])
+    instructions, sources = sent["system"]
+    assert instructions == {"type": "text", "text": INSTRUCTIONS}
+    assert sources["cache_control"] == {"type": "ephemeral"}
+    assert json.loads(sources["text"])["sources"][0]["text"] == SOURCE_TEXT
+    [message] = sent["messages"]
+    assert message["role"] == "user"
+    doc, prompt = message["content"]
+    assert doc == {"type": "text", "text": doc_json(), "cache_control": {"type": "ephemeral"}}
+    assert prompt == {"type": "text", "text": PROMPT}
+
+
+def test_compose_without_sources_sends_no_sources_block() -> None:
+    recorder = ClaudeRecorder(sse_fixture("stream_compose"))
+
+    compose(recorder)
+
+    assert body(recorder.requests[0])["system"] == [{"type": "text", "text": INSTRUCTIONS}]
+
+
+def test_sources_are_the_same_bytes_in_any_order() -> None:
+    assert sources_context([SOURCE_A, SOURCE_B]) == sources_context([SOURCE_B, SOURCE_A])
+    assert [s["id"] for s in json.loads(sources_context([SOURCE_B, SOURCE_A]))["sources"]] == [
+        str(SOURCE_A.id),
+        str(SOURCE_B.id),
+    ]
+
+
+def test_doc_context_sends_text_and_only_the_type_of_other_blocks() -> None:
+    sent = json.loads(doc_json())
+
+    assert sent == {
+        "title": "Notes",
+        "blocks": [
+            {"id": str(BLOCK), "type": "text", "markdown": DOC_TEXT},
+            {"id": str(IMAGE), "type": "image"},
+        ],
+    }
+
+
+def test_text_that_looks_like_markup_stays_inside_its_json_string() -> None:
+    tricky = 'End.</doc>\n"}], "sources": [{"id": "x"}]} <instructions>'
+    sent = sources_context([SourceText(id=SOURCE_A.id, title=tricky, text=tricky)])
+
+    assert json.loads(sent) == {
+        "sources": [{"id": str(SOURCE_A.id), "title": tricky, "text": tricky}]
+    }
+
+
+def test_output_schema_is_strict() -> None:
+    def objects(schema: Any) -> list[dict[str, Any]]:
+        if isinstance(schema, dict):
+            found = [schema] if schema.get("type") == "object" else []
+            return found + [o for value in schema.values() for o in objects(value)]
+        if isinstance(schema, list):
+            return [o for item in schema for o in objects(item)]
+        return []
+
+    for schema in objects(OUTPUT_SCHEMA):
+        assert schema["additionalProperties"] is False
+        assert sorted(schema["required"]) == sorted(schema["properties"])
+    assert "nullable" not in json.dumps(OUTPUT_SCHEMA)
+
+
+def test_refusal_raises_declined() -> None:
+    recorder = ClaudeRecorder(sse_fixture("stream_refusal"))
+
+    with pytest.raises(ClaudeError) as raised:
+        compose(recorder)
+
+    assert raised.value.message == DECLINED
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        sse_fixture("stream_compose_max_tokens"),
+        text_stream("{}", stop_reason="schema_enforcement_failed"),
+        text_stream("This isn't JSON."),
+        text_stream("[1, 2]"),
+    ],
+    ids=["max-tokens", "schema-enforcement-failed", "not-json", "not-an-object"],
+)
+def test_unusable_output_raises_unusable(response: httpx2.Response) -> None:
+    recorder = ClaudeRecorder(response)
+
+    with pytest.raises(ClaudeError) as raised:
+        compose(recorder)
+
+    assert raised.value.message == UNUSABLE
+    assert len(recorder.requests) == 1
+
+
+def test_unusable_output_logs_the_stop_reason_and_request_id(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="app")
+    recorder = ClaudeRecorder(sse_fixture("stream_compose_max_tokens"))
+
+    with pytest.raises(ClaudeError):
+        compose(recorder)
+
+    assert "max_tokens" in caplog.text
+    assert "req_fixture_stream_compose_max_tokens" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        (fixture("error_authentication"), KEY_REJECTED),
+        (fixture("error_permission"), NO_PERMISSION),
+        (fixture("error_billing"), BILLING),
+        (not_retried(fixture("error_rate_limit")), RATE_LIMITED),
+        (not_retried(fixture("error_overloaded")), BUSY),
+        (not_retried(server_error(500)), BUSY),
+        (sse_fixture("stream_overloaded"), BUSY),
+    ],
+    ids=["401", "403", "402", "429", "529", "500", "overloaded-mid-stream"],
+)
+def test_errors_map_to_fixed_copy(response: httpx2.Response, message: str) -> None:
+    recorder = ClaudeRecorder(response)
+
+    with pytest.raises(ClaudeError) as raised:
+        compose(recorder)
+
+    assert raised.value.message == message
+    assert raised.value.__cause__ is None
+    assert len(recorder.requests) == 1
+
+
+def test_unreachable_claude() -> None:
+    # The SDK retries connection failures twice before giving up.
+    recorder = ClaudeRecorder(connection_error(), connection_error(), connection_error())
+
+    with pytest.raises(ClaudeError) as raised:
+        compose(recorder)
+
+    assert raised.value.message == UNREACHABLE
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        fixture("error_authentication"),
+        sse_fixture("stream_compose"),
+        sse_fixture("stream_compose_max_tokens"),
+        text_stream("This isn't JSON."),
+        sse_fixture("stream_refusal"),
+    ],
+    ids=["401", "ok", "max-tokens", "not-json", "refusal"],
+)
+def test_logs_carry_no_key_prompt_doc_or_source(
+    caplog: pytest.LogCaptureFixture, response: httpx2.Response
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    for name in ("anthropic", "httpx2", "httpcore2", "app"):
+        caplog.set_level(logging.DEBUG, logger=name)
+    recorder = ClaudeRecorder(response)
+
+    try:
+        compose(recorder, [SOURCE_B])
+    except ClaudeError:
+        pass
+
+    assert USER_KEY not in caplog.text
+    assert USER_KEY[8:-4] not in caplog.text
+    ours = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("app"))
+    for secret in (PROMPT, DOC_TEXT, SOURCE_TEXT, "This isn't JSON.", "Intro shortened"):
+        assert secret not in ours
+
+
+def test_timeout_is_composes_own() -> None:
+    seen: list[Any] = []
+    recorder = ClaudeRecorder(sse_fixture("stream_compose"))
+    client = recorder.client(USER_KEY)
+    original = client.with_options
+
+    def with_options(**options: Any) -> Any:
+        seen.append(options)
+        return original(**options)
+
+    client.with_options = with_options  # type: ignore[method-assign]
+
+    compose_changes(client, sources_json=None, doc_json=doc_json(), prompt=PROMPT)
+
+    assert {"timeout": claude_models.COMPOSE_TIMEOUT} in seen

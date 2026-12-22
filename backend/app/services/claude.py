@@ -7,12 +7,15 @@ ANTHROPIC_AUTH_TOKEN and any local profile. Routers get clients through the
 (tests/claude_fakes.py).
 """
 
+import json
 import logging
 from collections.abc import Callable, Iterator
+from typing import Any
 
 import anthropic
 
 from .. import claude_models
+from . import compose_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +66,9 @@ class ClaudeError(Exception):
 # re-runs it on the model Anthropic recommends for that kind of refusal, in the
 # same call. The re-run is billed to the user's key at that model's rates.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+# A prompt-cache breakpoint: the prefix up to here is cached for five minutes.
+EPHEMERAL = {"type": "ephemeral"}
 
 
 def make_client(
@@ -233,3 +239,71 @@ def write_title(client: anthropic.Anthropic, prompt: str) -> str | None:
         return None
     text = "".join(block.text for block in message.content if block.type == "text")
     return _tidy_title(text) or None
+
+
+COMPOSE_UNUSABLE = "Compose couldn't propose a change this time. Try again."
+
+
+def compose_changes(
+    client: anthropic.Anthropic, *, sources_json: str | None, doc_json: str, prompt: str
+) -> dict[str, Any]:
+    """Ask Claude for changes to the open doc, as the JSON that OUTPUT_SCHEMA describes.
+
+    The fixed instructions come first, then the picked sources and then the doc,
+    each cached, so a second prompt about the same doc and sources reads them
+    from the cache. Only the prompt follows the last breakpoint. The result is
+    unvalidated model output: treat it as data.
+
+    Raises ClaudeError with copy for the user if the request fails, Claude
+    declines, or the reply isn't usable JSON (cut off at max_tokens, schema
+    enforcement failed, or anything but an object).
+    """
+    settings = claude_models.COMPOSE
+    system: list[dict[str, Any]] = [{"type": "text", "text": compose_prompt.INSTRUCTIONS}]
+    if sources_json is not None:
+        system.append({"type": "text", "text": sources_json, "cache_control": EPHEMERAL})
+    content = [
+        {"type": "text", "text": doc_json, "cache_control": EPHEMERAL},
+        {"type": "text", "text": prompt},
+    ]
+    try:
+        with client.with_options(timeout=claude_models.COMPOSE_TIMEOUT).beta.messages.stream(
+            model=settings.model,
+            max_tokens=settings.max_tokens,
+            output_config={
+                "effort": settings.effort,
+                "format": {"type": "json_schema", "schema": compose_prompt.OUTPUT_SCHEMA},
+            },
+            system=system,
+            messages=[{"role": "user", "content": content}],
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        ) as stream:
+            final = stream.get_final_message()
+            request_id = stream.request_id
+    except anthropic.APIError as error:
+        # Not chained: the SDK's exceptions carry the request, key included.
+        raise _claude_error(error, "composing changes") from None
+
+    if final.stop_reason == "refusal":
+        category = final.stop_details.category if final.stop_details else None
+        logger.info("Claude declined to compose (category %s, request %s)", category, request_id)
+        raise ClaudeError(DECLINED_MESSAGE)
+    if final.stop_reason != "end_turn":
+        logger.warning(
+            "Compose got no usable output: stopped with %s (request %s)",
+            final.stop_reason,
+            request_id,
+        )
+        raise ClaudeError(COMPOSE_UNUSABLE)
+
+    # Structured outputs put the JSON in the last text block.
+    texts = [block.text for block in final.content if block.type == "text"]
+    try:
+        output = json.loads(texts[-1]) if texts else None
+    except ValueError:
+        output = None
+    if not isinstance(output, dict):
+        logger.warning("Compose got output that isn't a JSON object (request %s)", request_id)
+        raise ClaudeError(COMPOSE_UNUSABLE)
+    return output

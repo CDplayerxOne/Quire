@@ -93,3 +93,61 @@ class ClaudeRecorder:
     def client(self, api_key: str) -> anthropic.Anthropic:
         """Same signature as make_client, so it can stand in for the client factory."""
         return make_client(api_key, http_client=self.http_client())
+
+
+def _event(kind: str, data: dict[str, Any]) -> str:
+    return f"event: {kind}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+def text_stream(text: str, *, stop_reason: str = "end_turn") -> httpx2.Response:
+    """A streamed reply whose one text block is `text`, in the API's documented event shape.
+
+    For variations on a recorded fixture (other structured output, an invalid
+    one) without a file for each.
+    """
+    usage = {"input_tokens": 42, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+    message = {
+        "id": "msg_fixture_text_stream",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-5",
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "stop_details": None,
+        "usage": {**usage, "output_tokens": 1},
+    }
+    body = (
+        _event("message_start", {"type": "message_start", "message": message})
+        + _event(
+            "content_block_start",
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            },
+        )
+        + _event(
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": text},
+            },
+        )
+        + _event("content_block_stop", {"type": "content_block_stop", "index": 0})
+        + _event(
+            "message_delta",
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": stop_reason, "stop_sequence": None, "stop_details": None},
+                "usage": {**usage, "output_tokens": 20},
+            },
+        )
+        + _event("message_stop", {"type": "message_stop"})
+    )
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/event-stream", "request-id": "req_fixture_text_stream"},
+        content=body.encode(),
+    )
