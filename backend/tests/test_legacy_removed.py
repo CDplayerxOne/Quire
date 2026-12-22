@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, inspect, text
 from sqlmodel import Session, col, delete, select
 
 from app.auth import JwksCache, get_jwks_cache
@@ -32,6 +32,9 @@ LEGACY_ROUTES = [
     ("DELETE", f"/files/delete/{ID}"),
     ("POST", f"/files/embed/{ID}"),
 ]
+
+LEGACY_TABLES = {"chat", "message", "file", "chunk"}
+
 
 @pytest.mark.parametrize(("method", "path"), LEGACY_ROUTES)
 def test_legacy_route_is_gone(client: TestClient, method: str, path: str) -> None:
@@ -71,6 +74,13 @@ def test_google_genai_is_not_a_dependency() -> None:
     }
 
     assert "google-genai" not in names
+
+
+@pytest.mark.integration
+def test_legacy_tables_are_gone(db_engine: Engine) -> None:
+    tables = set(inspect(db_engine).get_table_names())
+
+    assert tables & LEGACY_TABLES == set()
 
 
 @pytest.fixture
