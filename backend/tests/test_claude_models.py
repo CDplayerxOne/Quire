@@ -20,3 +20,14 @@ def test_model_ids_live_in_one_module() -> None:
         if path.name != "claude_models.py" and MODEL_ID.search(path.read_text())
     ]
     assert elsewhere == []
+
+
+def test_compose_uses_opus_at_medium_effort() -> None:
+    from app import claude_models
+
+    assert claude_models.COMPOSE.model == claude_models.OPUS
+    assert claude_models.COMPOSE.effort == "medium"
+    # Streamed, so a long proposal fits without hitting request timeouts.
+    assert claude_models.COMPOSE.max_tokens == 64000
+    # Longer than the default key check, shorter than the SDK's ten minutes.
+    assert claude_models.COMPOSE_TIMEOUT == 120.0

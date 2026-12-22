@@ -31,6 +31,13 @@ class ModelSettings:
 
 # Per-feature settings. Compose and Ask are added here as they move to Claude.
 
+# Compose: proposes changes to the open doc from the sources the user picked.
+# Streamed, so a long proposal doesn't hit request timeouts. Effort medium is
+# the model's default, set explicitly; raising it costs users more per prompt.
+COMPOSE = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
+# Seconds the SDK waits for a Compose call (the SDK default is ten minutes).
+COMPOSE_TIMEOUT = 120.0
+
 # Streamed chat replies: streaming leaves room for a long answer without
 # hitting request timeouts.
 CHAT_REPLY = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
