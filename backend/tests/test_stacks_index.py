@@ -521,17 +521,24 @@ def test_retrying_an_import_starts_no_second_index(
 ) -> None:
     staged_pdf(monkeypatch, pdf_with("Field notes"))
     url = complete_url(ada.workspace(), uuid.uuid4())
+    # The first task fails, so its chunks still lack vectors: a task started by
+    # the retry would have work to do, send a request and mark the source indexed.
+    voyage.fail_all = 503
     first = ada.request("POST", url, {"title": "Notes"})
     assert first.status_code == 201, first.text
+    assert get(ada, first.json()["id"])["index_status"] == "failed"
     sent = len(voyage.requests)
     assert sent > 0
+    voyage.fail_all = None
 
     retry = ada.request("POST", url, {"title": "Notes again"})
 
     assert retry.status_code == 200, retry.text
     assert retry.json()["id"] == first.json()["id"]
-    assert retry.json()["index_status"] == "indexed"
     assert len(voyage.requests) == sent
+    after = get(ada, first.json()["id"])
+    assert after["index_status"] == "failed"
+    assert after["index_error"] == FAILED
 
 
 def test_imported_pdf_without_a_key_is_saved_and_marked_failed(
