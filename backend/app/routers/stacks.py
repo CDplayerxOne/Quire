@@ -177,6 +177,8 @@ def complete_upload(
     except stacks_import.ImportUnavailable as error:
         raise HTTPException(503, "PDF import unavailable. Try again later.") from error
     # A retry that finds the existing source starts no second task; Index again covers it.
+    # A retry also still holds complete()'s share lock on the row until this request's
+    # session closes, after background tasks run, so a task here would wait on it forever.
     if created:
         background_tasks.add_task(index_source, stacks.internal_id(session, source.id), transport)
     response.status_code = 201 if created else 200
