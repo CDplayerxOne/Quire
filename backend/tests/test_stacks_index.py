@@ -459,3 +459,118 @@ def test_an_unexpected_error_marks_failed_without_details_in_logs(
     assert "RuntimeError" in caplog.text
     for secret in (PROVIDER_SECRET, SECRET_KEY):
         assert secret not in caplog.text
+
+
+def staged_pdf(monkeypatch: pytest.MonkeyPatch, data: bytes) -> list[str]:
+    """Serve one staged PDF from a fake S3; return the keys that were read."""
+    from io import BytesIO
+
+    from app.services import stacks_uploads
+
+    reads: list[str] = []
+
+    class Storage:
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+            reads.append(Key)
+            return {"ContentLength": len(data), "Body": BytesIO(data)}
+
+    monkeypatch.setattr(stacks_uploads, "pdf_s3_client", lambda: Storage())
+    return reads
+
+
+def pdf_with(*pages: str) -> bytes:
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        for page in pages:
+            doc.new_page().insert_text((40, 40), page)
+        return bytes(doc.tobytes())
+
+
+def complete_url(workspace: str, upload_id: uuid.UUID) -> str:
+    return f"/workspaces/{workspace}/stacks/uploads/{upload_id}/complete"
+
+
+def test_imported_pdf_is_embedded_and_marked_indexed(
+    ada: Person,
+    db_engine: Engine,
+    voyage: FakeVoyage,
+    with_key: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    staged_pdf(monkeypatch, pdf_with("First page", "Second page"))
+
+    created = ada.request("POST", complete_url(ada.workspace(), uuid.uuid4()), {"title": "Notes"})
+
+    assert created.status_code == 201, created.text
+    source = created.json()
+    assert source["index_status"] == "pending"
+    rows = chunk_rows(db_engine, source["id"])
+    assert rows and all(row["vector"] is not None for row in rows)
+    assert all(row["embedding_model"] == MODEL for row in rows)
+    assert {body["input_type"] for body in voyage.requests} == {"document"}
+    assert voyage.sent_texts == [row["text"] for row in rows]
+    fetched = get(ada, source["id"])
+    assert fetched["index_status"] == "indexed"
+    assert fetched["index_error"] is None
+    assert fetched["indexed_at"]
+
+
+def test_retrying_an_import_starts_no_second_index(
+    ada: Person, voyage: FakeVoyage, with_key: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged_pdf(monkeypatch, pdf_with("Field notes"))
+    url = complete_url(ada.workspace(), uuid.uuid4())
+    first = ada.request("POST", url, {"title": "Notes"})
+    assert first.status_code == 201, first.text
+    sent = len(voyage.requests)
+    assert sent > 0
+
+    retry = ada.request("POST", url, {"title": "Notes again"})
+
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == first.json()["id"]
+    assert retry.json()["index_status"] == "indexed"
+    assert len(voyage.requests) == sent
+
+
+def test_imported_pdf_without_a_key_is_saved_and_marked_failed(
+    ada: Person, db_engine: Engine, voyage: FakeVoyage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged_pdf(monkeypatch, pdf_with("Field notes"))
+
+    created = ada.request("POST", complete_url(ada.workspace(), uuid.uuid4()), {"title": "Notes"})
+
+    assert created.status_code == 201, created.text
+    fetched = ada.request("GET", f"/stacks/{created.json()['id']}")
+    assert voyage.requests == []
+    assert fetched.json()["index_status"] == "failed"
+    assert fetched.json()["index_error"] == NOT_CONFIGURED
+    assert fetched.json()["indexed_at"] is None
+    assert all(row["vector"] is None for row in chunk_rows(db_engine, created.json()["id"]))
+    for response in (created, fetched):
+        assert SECRET_KEY not in response.text
+
+
+def test_failed_import_starts_no_index(
+    ada: Person, voyage: FakeVoyage, with_key: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from botocore.exceptions import ClientError
+
+    from app.services import stacks_uploads
+
+    workspace = ada.workspace()
+    staged_pdf(monkeypatch, b"This is not a PDF")
+    unreadable = ada.request("POST", complete_url(workspace, uuid.uuid4()), {"title": "Notes"})
+
+    class Missing:
+        def get_object(self, **kwargs: Any) -> dict[str, Any]:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+
+    monkeypatch.setattr(stacks_uploads, "pdf_s3_client", lambda: Missing())
+    missing = ada.request("POST", complete_url(workspace, uuid.uuid4()), {"title": "Notes"})
+
+    assert unreadable.status_code == 422
+    assert missing.status_code == 404
+    assert ada.request("GET", f"/workspaces/{workspace}/stacks").json() == []
+    assert voyage.requests == []
