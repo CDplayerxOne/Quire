@@ -291,3 +291,96 @@ class StacksChunk(SQLModel, table=True):
         default=None, sa_column=Column(Vector(DIMENSIONS), nullable=True)
     )
     embedding_model: str | None = Field(default=None, max_length=64)
+
+
+class ComposeSession(SQLModel, table=True):
+    """One run of prompts in a doc's Compose panel (SPEC §3).
+
+    Each prompt stands alone with the current doc ("the doc is the memory"),
+    so a session only groups the ProposedChanges its prompts produced.
+    """
+
+    __tablename__ = "compose_session"  # type: ignore[assignment]
+
+    id: int | None = Field(default=None, primary_key=True)
+    public_id: uuid.UUID = Field(default_factory=uuid.uuid4, unique=True, index=True)
+    # No relationships: the database deletes sessions with their workspace, doc or user.
+    workspace_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("workspace.id", ondelete="CASCADE"), nullable=False)
+    )
+    doc_id: int = Field(
+        sa_column=Column(
+            Integer, ForeignKey("doc.id", ondelete="CASCADE"), nullable=False, index=True
+        )
+    )
+    user_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    )
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
+    )
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
+    )
+
+
+class ProposedChange(SQLModel, table=True):
+    """A change Compose proposed to a doc. The doc changes only when one is accepted.
+
+    `change` holds what app/schemas/compose.py validated for its kind, dumped
+    to JSON. `sources` records each picked source's public id and content hash
+    when the change was proposed.
+    """
+
+    __tablename__ = "proposed_change"  # type: ignore[assignment]
+    __table_args__ = (
+        UniqueConstraint("session_id", "position", name="uq_proposed_change_session_id_position"),
+        CheckConstraint(
+            "kind IN ('edit_text', 'insert_block', 'delete_block')",
+            name="ck_proposed_change_kind",
+        ),
+        CheckConstraint(
+            "status IN ('proposed', 'accepted', 'rejected')",
+            name="ck_proposed_change_status",
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    public_id: uuid.UUID = Field(default_factory=uuid.uuid4, unique=True, index=True)
+    session_id: int = Field(
+        sa_column=Column(
+            Integer, ForeignKey("compose_session.id", ondelete="CASCADE"), nullable=False
+        )
+    )
+    doc_id: int = Field(
+        sa_column=Column(
+            Integer, ForeignKey("doc.id", ondelete="CASCADE"), nullable=False, index=True
+        )
+    )
+    # Order within the session, from 0; later prompts continue the count.
+    position: int
+    kind: str
+    change: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
+    summary: str = Field(sa_column=Column(Text, nullable=False))
+    prompt: str = Field(sa_column=Column(Text, nullable=False))
+    # The Claude model that wrote it.
+    model: str = Field(max_length=64)
+    sources: list[dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column(JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    )
+    # The doc's revision when Compose read it.
+    base_revision: int
+    status: str = Field(
+        default="proposed",
+        sa_column=Column(String, nullable=False, server_default="proposed"),
+    )
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
+    )
+    decided_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
