@@ -404,6 +404,22 @@ def test_delete_block(ada: Person, db_engine: Engine) -> None:
     assert response.json()["doc"]["blocks"] == doc["blocks"][:2]
 
 
+def test_history_keeps_the_block_a_delete_removed(ada: Person, db_engine: Engine) -> None:
+    """Restore will need the block back, and nothing else keeps a copy of it."""
+    doc = new_doc(ada)
+    [change_id] = propose(db_engine, doc, remove(B2))
+
+    assert accept(ada, change_id, doc["revision"]).status_code == 200
+
+    with Session(db_engine) as session:
+        version = session.exec(
+            select(DocVersion)
+            .join(ProposedChange, col(ProposedChange.id) == DocVersion.proposed_change_id)
+            .where(ProposedChange.public_id == uuid.UUID(change_id))
+        ).one()
+    assert version.change == {"kind": "delete_block", "block_id": B2, "block": BLOCKS[1]}
+
+
 def test_deleting_a_block_that_is_gone_no_longer_fits(ada: Person, db_engine: Engine) -> None:
     doc = new_doc(ada)
     first, again = propose(db_engine, doc, remove(B3), remove(B3))

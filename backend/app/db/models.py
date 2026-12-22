@@ -390,8 +390,8 @@ class DocVersion(SQLModel, table=True):
     """One entry in a doc's history: a change that was applied, and why (SPEC §8).
 
     Today only accepted Compose changes are recorded (`kind` 'compose'), with
-    the prompt that caused them. `change` holds the payload as it was applied.
-    `revision` is the doc's revision after the change.
+    the prompt that caused them. `change` holds the payload as it was applied,
+    plus a deleted block's content. `revision` is the doc's revision after it.
     """
 
     __tablename__ = "doc_version"  # type: ignore[assignment]

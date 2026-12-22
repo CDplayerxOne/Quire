@@ -360,15 +360,19 @@ _BLOCKS: TypeAdapter[list[Any]] = TypeAdapter(Blocks)
 
 def _applied(
     payload: EditText | InsertBlock | DeleteBlock, blocks: list[dict[str, Any]]
-) -> tuple[list[dict[str, Any]], EditText | InsertBlock | DeleteBlock]:
-    """The doc's blocks with the change applied, and the change as it was applied.
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The doc's blocks with the change applied, and the change as history keeps it.
+
+    History keeps the change as it was applied: an edit's anchor where its
+    quote was found, an insert's block with the id it got, and a delete's
+    block as it was, since nothing else keeps a copy for restore.
 
     Raises ChangeNoLongerFitsError if its block, quote or neighbour is gone,
     or if the result isn't a valid doc.
     """
     index_of = {block["id"]: index for index, block in enumerate(blocks)}
     result = list(blocks)
-    applied: EditText | InsertBlock | DeleteBlock
+    applied: dict[str, Any]
     if isinstance(payload, EditText):
         index = index_of.get(str(payload.anchor.block_id))
         if index is None or blocks[index].get("type") != "text":
@@ -379,7 +383,7 @@ def _applied(
             raise ChangeNoLongerFitsError
         spliced = markdown[: anchor.start] + payload.markdown + markdown[anchor.end :]
         result[index] = {**blocks[index], "markdown": spliced}
-        applied = payload.model_copy(update={"anchor": anchor})
+        applied = payload.model_copy(update={"anchor": anchor}).model_dump(mode="json")
     elif isinstance(payload, InsertBlock):
         if payload.after_block_id is None:
             at = 0
@@ -392,13 +396,13 @@ def _applied(
             # Ids are never shared; the new block gets its own.
             block = block.model_copy(update={"id": uuid.uuid4()})
         result.insert(at, block.model_dump(mode="json"))
-        applied = payload.model_copy(update={"block": block})
+        applied = payload.model_copy(update={"block": block}).model_dump(mode="json")
     else:
         index = index_of.get(str(payload.block_id))
         if index is None:
             raise ChangeNoLongerFitsError
-        del result[index]
-        applied = payload
+        removed = result.pop(index)
+        applied = {**payload.model_dump(mode="json"), "block": removed}
     try:
         valid = _BLOCKS.validate_python(result)
     except ValidationError:
@@ -456,7 +460,7 @@ def accept(
             kind="compose",
             prompt=change.prompt,
             summary=change.summary,
-            change=applied.model_dump(mode="json"),
+            change=applied,
             proposed_change_id=change.id,
         )
     )
