@@ -384,3 +384,40 @@ class ProposedChange(SQLModel, table=True):
     decided_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
+
+
+class DocVersion(SQLModel, table=True):
+    """One entry in a doc's history: a change that was applied, and why (SPEC §8).
+
+    Today only accepted Compose changes are recorded (`kind` 'compose'), with
+    the prompt that caused them. `change` holds the payload as it was applied.
+    `revision` is the doc's revision after the change.
+    """
+
+    __tablename__ = "doc_version"  # type: ignore[assignment]
+    __table_args__ = (
+        UniqueConstraint("doc_id", "revision", name="uq_doc_version_doc_id_revision"),
+        CheckConstraint("kind IN ('compose')", name="ck_doc_version_kind"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    public_id: uuid.UUID = Field(default_factory=uuid.uuid4, unique=True, index=True)
+    doc_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("doc.id", ondelete="CASCADE"), nullable=False)
+    )
+    revision: int
+    kind: str
+    prompt: str = Field(sa_column=Column(Text, nullable=False))
+    summary: str = Field(sa_column=Column(Text, nullable=False))
+    change: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
+    # Kept if the proposed change is ever deleted on its own.
+    proposed_change_id: int | None = Field(
+        default=None,
+        sa_column=Column(
+            Integer, ForeignKey("proposed_change.id", ondelete="SET NULL"), nullable=True
+        ),
+    )
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
+    )
