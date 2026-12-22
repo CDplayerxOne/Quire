@@ -276,6 +276,25 @@ def test_accept_reanchors_after_an_edit_elsewhere(ada: Person, db_engine: Engine
     assert markdown_of(response.json()["doc"], B1) == edited_intro.replace(QUOTE, "Short.")
 
 
+def test_accept_counts_offsets_in_code_points(ada: Person, db_engine: Engine) -> None:
+    """Characters outside the BMP are one code point but two UTF-16 units."""
+    text_before = "𝐐uire 🎉 keeps notes. Then more."
+    doc = ada.create_doc(
+        ada.workspace(), {"title": "Notes", "blocks": [{**BLOCKS[0], "markdown": text_before}]}
+    )
+    [change_id] = propose(db_engine, doc, edit(B1, text_before, "keeps notes.", "keeps 📚."))
+    moved = ada.request(
+        "PATCH",
+        f"/docs/{doc['id']}",
+        {"blocks": [{**BLOCKS[0], "markdown": "🙂🙂 " + text_before}], "revision": 1},
+    ).json()
+
+    response = accept(ada, change_id, moved["revision"])
+
+    assert response.status_code == 200, response.text
+    assert markdown_of(response.json()["doc"], B1) == "🙂🙂 𝐐uire 🎉 keeps 📚. Then more."
+
+
 def test_accept_when_the_quote_is_gone_says_it_no_longer_fits(
     ada: Person, db_engine: Engine
 ) -> None:
