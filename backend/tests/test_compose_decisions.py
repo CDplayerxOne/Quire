@@ -6,6 +6,7 @@ fixture and then accepts.
 """
 
 import threading
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -13,7 +14,7 @@ from typing import Any
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, func
+from sqlalchemy import Engine, func, text
 from sqlmodel import Session, col, delete, select
 
 from app.auth import JwksCache, get_jwks_cache
@@ -275,6 +276,25 @@ def test_accept_reanchors_after_an_edit_elsewhere(ada: Person, db_engine: Engine
     assert markdown_of(response.json()["doc"], B1) == edited_intro.replace(QUOTE, "Short.")
 
 
+def test_accept_counts_offsets_in_code_points(ada: Person, db_engine: Engine) -> None:
+    """Characters outside the BMP are one code point but two UTF-16 units."""
+    text_before = "𝐐uire 🎉 keeps notes. Then more."
+    doc = ada.create_doc(
+        ada.workspace(), {"title": "Notes", "blocks": [{**BLOCKS[0], "markdown": text_before}]}
+    )
+    [change_id] = propose(db_engine, doc, edit(B1, text_before, "keeps notes.", "keeps 📚."))
+    moved = ada.request(
+        "PATCH",
+        f"/docs/{doc['id']}",
+        {"blocks": [{**BLOCKS[0], "markdown": "🙂🙂 " + text_before}], "revision": 1},
+    ).json()
+
+    response = accept(ada, change_id, moved["revision"])
+
+    assert response.status_code == 200, response.text
+    assert markdown_of(response.json()["doc"], B1) == "🙂🙂 𝐐uire 🎉 keeps 📚. Then more."
+
+
 def test_accept_when_the_quote_is_gone_says_it_no_longer_fits(
     ada: Person, db_engine: Engine
 ) -> None:
@@ -401,6 +421,22 @@ def test_delete_block(ada: Person, db_engine: Engine) -> None:
 
     assert response.status_code == 200, response.text
     assert response.json()["doc"]["blocks"] == doc["blocks"][:2]
+
+
+def test_history_keeps_the_block_a_delete_removed(ada: Person, db_engine: Engine) -> None:
+    """Restore will need the block back, and nothing else keeps a copy of it."""
+    doc = new_doc(ada)
+    [change_id] = propose(db_engine, doc, remove(B2))
+
+    assert accept(ada, change_id, doc["revision"]).status_code == 200
+
+    with Session(db_engine) as session:
+        version = session.exec(
+            select(DocVersion)
+            .join(ProposedChange, col(ProposedChange.id) == DocVersion.proposed_change_id)
+            .where(ProposedChange.public_id == uuid.UUID(change_id))
+        ).one()
+    assert version.change == {"kind": "delete_block", "block_id": B2, "block": BLOCKS[1]}
 
 
 def test_deleting_a_block_that_is_gone_no_longer_fits(ada: Person, db_engine: Engine) -> None:
@@ -587,3 +623,64 @@ def test_compose_then_accept_end_to_end(
     ]
     session = ada.request("GET", f"/compose/sessions/{proposed['session']['id']}").json()
     assert [c["status"] for c in session["changes"]] == ["accepted", "accepted", "rejected"]
+
+
+def wait_for_a_lock_wait(engine: Engine) -> None:
+    """Return once some other connection is waiting for a row lock, or fail after 10 s."""
+    with engine.connect() as connection:
+        for _ in range(200):
+            waiting = connection.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                    " AND wait_event_type = 'Lock'"
+                )
+            ).scalar_one()
+            # pg_stat_activity is read once per transaction, so look again in a new one.
+            connection.rollback()
+            if waiting:
+                return
+            time.sleep(0.05)
+    pytest.fail("No request waited for the change's row lock.")
+
+
+@pytest.mark.parametrize(
+    ("action", "decided_meanwhile"), [("accept", "rejected"), ("reject", "accepted")]
+)
+def test_deciding_waits_for_a_decision_in_progress(
+    ada: Person, db_engine: Engine, action: str, decided_meanwhile: str
+) -> None:
+    """A decision made while another is in progress sees its outcome, not the old status.
+
+    Without the row lock an accept and a reject at once could both succeed,
+    leaving the doc changed and its history recorded but the change rejected.
+    """
+    doc = new_doc(ada)
+    [change_id] = propose(db_engine, doc, insert(None, "Top."))
+    responses: list[Any] = []
+
+    def decide() -> None:
+        if action == "accept":
+            responses.append(accept(ada, change_id, doc["revision"]))
+        else:
+            responses.append(reject(ada, change_id))
+
+    with Session(db_engine) as holder:
+        held = holder.exec(
+            select(ProposedChange)
+            .where(ProposedChange.public_id == uuid.UUID(change_id))
+            .with_for_update()
+        ).one()
+        thread = threading.Thread(target=decide)
+        thread.start()
+        wait_for_a_lock_wait(db_engine)
+        held.status = decided_meanwhile
+        held.decided_at = func.now()  # type: ignore[assignment]
+        holder.commit()
+    thread.join()
+
+    [response] = responses
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == ALREADY_DECIDED
+    assert status_of(db_engine, change_id) == decided_meanwhile
+    assert get_doc(ada, doc["id"]) == doc
+    assert history(ada, doc["id"]) == []

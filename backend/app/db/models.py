@@ -305,8 +305,8 @@ class DocVersion(SQLModel, table=True):
     """One entry in a doc's history: a change that was applied, and why (SPEC §8).
 
     Today only accepted Compose changes are recorded (`kind` 'compose'), with
-    the prompt that caused them. `change` holds the payload as it was applied.
-    `revision` is the doc's revision after the change.
+    the prompt that caused them. `change` holds the payload as it was applied,
+    plus a deleted block's content. `revision` is the doc's revision after it.
     """
 
     __tablename__ = "doc_version"  # type: ignore[assignment]
@@ -325,11 +325,15 @@ class DocVersion(SQLModel, table=True):
     prompt: str = Field(sa_column=Column(Text, nullable=False))
     summary: str = Field(sa_column=Column(Text, nullable=False))
     change: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
-    # Kept if the proposed change is ever deleted on its own.
+    # Kept if the proposed change is ever deleted on its own. Indexed, so that
+    # deleting proposed changes (a doc or workspace at a time) doesn't scan history.
     proposed_change_id: int | None = Field(
         default=None,
         sa_column=Column(
-            Integer, ForeignKey("proposed_change.id", ondelete="SET NULL"), nullable=True
+            Integer,
+            ForeignKey("proposed_change.id", ondelete="SET NULL"),
+            nullable=True,
+            index=True,
         ),
     )
     created_at: datetime | None = Field(

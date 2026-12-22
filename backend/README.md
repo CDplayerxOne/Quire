@@ -188,7 +188,7 @@ Compose is the AI that writes ([SPEC §3](../docs/SPEC.md#compose-right-sidebar-
   - If the block is gone or no longer text, the quote can't be found, `after_block_id` is gone, or the result isn't a valid doc (too many blocks, or markdown over 200,000 characters), it's `409` ("This change no longer fits the doc. Reject it, or ask Compose again.") and the change stays `proposed`.
   - The doc's new blocks and revision, the history entry and the change's new status are committed together, or none of them is. Two accepts at once can't both apply: one gets `409`.
 - **Deciding once:** a change that's already `accepted` or `rejected` can't be accepted or rejected again (`409`, "This change was already accepted or rejected."). An unknown change, or someone else's, is `404` ("Change not found").
-- **History** (`doc_version`) keeps, for each accepted change, the doc's revision after it, the prompt, the summary and the change as it was applied (an edit's anchor where its quote was found). Only accepted Compose changes are recorded for now: manual edits through `PATCH` aren't, and there's no restore yet. The applied change isn't served yet; restore will need it.
+- **History** (`doc_version`) keeps, for each accepted change, the doc's revision after it, the prompt, the summary and the change as it was applied (an edit's anchor where its quote was found, an inserted block with the id it got, and a deleted block's content, which nothing else keeps). Only accepted Compose changes are recorded for now: manual edits through `PATCH` aren't, and there's no restore yet. The applied change isn't served yet; restore will need it.
 
 Deleting a doc deletes its sessions, changes and history.
 
