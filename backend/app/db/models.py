@@ -410,11 +410,15 @@ class DocVersion(SQLModel, table=True):
     prompt: str = Field(sa_column=Column(Text, nullable=False))
     summary: str = Field(sa_column=Column(Text, nullable=False))
     change: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
-    # Kept if the proposed change is ever deleted on its own.
+    # Kept if the proposed change is ever deleted on its own. Indexed, so that
+    # deleting proposed changes (a doc or workspace at a time) doesn't scan history.
     proposed_change_id: int | None = Field(
         default=None,
         sa_column=Column(
-            Integer, ForeignKey("proposed_change.id", ondelete="SET NULL"), nullable=True
+            Integer,
+            ForeignKey("proposed_change.id", ondelete="SET NULL"),
+            nullable=True,
+            index=True,
         ),
     )
     created_at: datetime | None = Field(

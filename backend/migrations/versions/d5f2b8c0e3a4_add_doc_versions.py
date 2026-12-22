@@ -48,9 +48,16 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("doc_id", "revision", name="uq_doc_version_doc_id_revision"),
     )
+    op.create_index(
+        op.f("ix_doc_version_proposed_change_id"),
+        "doc_version",
+        ["proposed_change_id"],
+        unique=False,
+    )
     op.create_index(op.f("ix_doc_version_public_id"), "doc_version", ["public_id"], unique=True)
 
 
 def downgrade() -> None:
     op.drop_index(op.f("ix_doc_version_public_id"), table_name="doc_version")
+    op.drop_index(op.f("ix_doc_version_proposed_change_id"), table_name="doc_version")
     op.drop_table("doc_version")
