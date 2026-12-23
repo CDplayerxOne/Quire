@@ -1,9 +1,9 @@
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { server } from "@/test/msw";
 
-import { ApiError, apiFetch } from "./api";
+import { ApiError, apiEventStream, apiFetch } from "./api";
 
 describe("apiFetch", () => {
   it("calls the same-origin proxy and returns parsed JSON", async () => {
@@ -132,4 +132,154 @@ describe("apiFetch", () => {
       server.events.removeListener("request:start", record);
     }
   });
+});
+
+function eventBody() {
+  const encoder = new TextEncoder();
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  return {
+    stream,
+    send: (text: string) => controller.enqueue(encoder.encode(text)),
+    sendBytes: (bytes: Uint8Array) => controller.enqueue(bytes),
+    end: () => controller.close(),
+  };
+}
+
+describe("apiEventStream", () => {
+  it("posts JSON and reads events as they arrive", async () => {
+    const body = eventBody();
+    let received: { accept: string | null; contentType: string | null; json: unknown } | undefined;
+    server.use(
+      http.post("*/api/backend/docs/d1/compose/stream", async ({ request }) => {
+        received = {
+          accept: request.headers.get("accept"),
+          contentType: request.headers.get("content-type"),
+          json: await request.json(),
+        };
+        return new HttpResponse(body.stream, { headers: { "content-type": "text/event-stream" } });
+      }),
+    );
+    const events: { event: string; data: string }[] = [];
+
+    const done = apiEventStream("/docs/d1/compose/stream", { json: { prompt: "Hi" } }, (event) =>
+      events.push(event),
+    );
+    // The first event is handed over before the stream has ended.
+    body.send('event: progress\ndata: {"step":"reading"}\n\n');
+    await vi.waitFor(() => expect(events).toEqual([{ event: "progress", data: '{"step":"reading"}' }]));
+    // Multi-byte characters split across chunks still decode.
+    const bytes = new TextEncoder().encode("event: done\ndata: café\n\n");
+    const cut = bytes.indexOf(0xc3) + 1;
+    body.sendBytes(bytes.slice(0, cut));
+    body.sendBytes(bytes.slice(cut));
+    body.end();
+    await done;
+
+    expect(events).toEqual([
+      { event: "progress", data: '{"step":"reading"}' },
+      { event: "done", data: "café" },
+    ]);
+    expect(received).toEqual({
+      accept: "text/event-stream",
+      contentType: "application/json",
+      json: { prompt: "Hi" },
+    });
+  });
+
+  it("throws ApiError with the detail for an error status", async () => {
+    server.use(
+      http.post("*/api/backend/docs/d1/compose/stream", () =>
+        HttpResponse.json({ detail: "Add your Claude API key in settings to use AI." }, { status: 409 }),
+      ),
+    );
+    const onEvent = vi.fn();
+
+    const error = await apiEventStream("/docs/d1/compose/stream", { json: {} }, onEvent).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 409, detail: "Add your Claude API key in settings to use AI." });
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+
+  it("throws ApiError 0 on a network failure", async () => {
+    server.use(http.post("*/api/backend/docs/d1/compose/stream", () => HttpResponse.error()));
+
+    const error = await apiEventStream("/docs/d1/compose/stream", { json: {} }, vi.fn()).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 0, detail: null });
+  });
+
+  it("throws ApiError 0 when the body breaks off", async () => {
+    const encoder = new TextEncoder();
+    server.use(
+      http.post("*/api/backend/docs/d1/compose/stream", () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(encoder.encode('event: progress\ndata: {"step":"reading"}\n\n'));
+            c.error(new TypeError("terminated"));
+          },
+        });
+        return new HttpResponse(stream, { headers: { "content-type": "text/event-stream" } });
+      }),
+    );
+
+    const error = await apiEventStream("/docs/d1/compose/stream", { json: {} }, vi.fn()).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 0, detail: null });
+  });
+
+  it("rethrows an abort", async () => {
+    const body = eventBody();
+    server.use(
+      http.post("*/api/backend/docs/d1/compose/stream", () =>
+        new HttpResponse(body.stream, { headers: { "content-type": "text/event-stream" } }),
+      ),
+    );
+    const controller = new AbortController();
+    const events: unknown[] = [];
+
+    const done = apiEventStream(
+      "/docs/d1/compose/stream",
+      { json: {}, signal: controller.signal },
+      (event) => events.push(event),
+    ).catch((e: unknown) => e);
+    body.send("data: one\n\n");
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    controller.abort();
+    const error = await done;
+
+    expect(error).not.toBeInstanceOf(ApiError);
+    expect(error).toHaveProperty("name", "AbortError");
+  });
+
+  it.each([["/docs/../../auth/sign-out"], ["@evil.example/me"]])(
+    "refuses a path outside /api/backend: %s",
+    async (path) => {
+      const sent: string[] = [];
+      const record = ({ request }: { request: Request }) => {
+        sent.push(request.url);
+      };
+      server.events.on("request:start", record);
+      try {
+        const error = await apiEventStream(path, { json: {} }, vi.fn()).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(TypeError);
+        expect(sent).toEqual([]);
+      } finally {
+        server.events.removeListener("request:start", record);
+      }
+    },
+  );
 });
