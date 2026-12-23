@@ -164,3 +164,14 @@ export async function streamCompose(
   if (!result) throw new ApiError(0, null);
   return result;
 }
+
+const KIND_LABELS: Record<ChangeKind, string> = {
+  edit_text: "edit text",
+  insert_block: "new text block",
+  delete_block: "remove block",
+};
+
+/** A change's kind as the interface names it, in lower case ("Change 1: edit text"). */
+export function changeKindLabel(kind: ChangeKind): string {
+  return KIND_LABELS[kind];
+}
