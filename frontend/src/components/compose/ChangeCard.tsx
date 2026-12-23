@@ -73,6 +73,8 @@ function body(change: ProposedChange, block: Block | undefined): { fits: boolean
       };
     }
     case "insert_block":
+      // After a block the doc no longer has: the server refuses it on accept.
+      if (change.change.after_block_id !== null && !block) return { fits: false, view: null };
       return {
         fits: true,
         view: (
@@ -114,6 +116,7 @@ function body(change: ProposedChange, block: Block | undefined): { fits: boolean
  */
 export function ChangeCard({ change, block, disabled, error, onDecide }: ChangeCardProps) {
   const headerId = useId();
+  const reasonId = useId();
   const number = change.position + 1;
   const { fits, view } = body(change, block);
   const canAccept = fits && error === null;
@@ -123,6 +126,8 @@ export function ChangeCard({ change, block, disabled, error, onDecide }: ChangeC
       id={changeCardId(change.id)}
       role="group"
       aria-labelledby={headerId}
+      // Focus can land on the card after a refusal; then it says why.
+      aria-describedby={canAccept ? undefined : reasonId}
       tabIndex={-1}
       className="flex scroll-mt-6 flex-col gap-3 rounded-xl px-5 py-4 outline-[1.5px] outline-inserted-line outline-solid"
     >
@@ -150,7 +155,11 @@ export function ChangeCard({ change, block, disabled, error, onDecide }: ChangeC
           </Button>
         )}
       </div>
-      {canAccept ? view : <p className="text-sm text-body">{error ?? NO_LONGER_FITS}</p>}
+      {canAccept ? view : (
+        <p id={reasonId} className="text-sm text-body">
+          {error ?? NO_LONGER_FITS}
+        </p>
+      )}
     </div>
   );
 }

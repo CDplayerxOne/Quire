@@ -132,6 +132,27 @@ describe("ChangeCard", () => {
     expect(screen.queryByRole("button", { name: "Accept change 3" })).not.toBeInTheDocument();
   });
 
+  it("an insert whose block it follows is gone no longer fits", () => {
+    // The server refuses it on accept, so the card offers Reject only.
+    renderCard(INSERT, null);
+    const card = screen.getByRole("group", { name: "Change 2: new text block" });
+    expect(within(card).getByText("This change no longer fits the doc.")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Accept change 2" })).not.toBeInTheDocument();
+  });
+
+  it("an insert at the top fits without a block", () => {
+    renderCard({ ...INSERT, change: { ...INSERT.change, after_block_id: null } } as ProposedChange, null);
+    expect(screen.getByRole("button", { name: "Accept change 2" })).toBeInTheDocument();
+  });
+
+  it("is described by why it can't be accepted", () => {
+    const message = "This change no longer fits the doc. Reject it, or ask Compose again.";
+    renderCard(EDIT, TEXT, { error: message });
+    expect(screen.getByRole("group", { name: "Change 1: edit text" })).toHaveAccessibleDescription(
+      message,
+    );
+  });
+
   it("shows the server's word that it no longer fits, with Reject only", () => {
     const message = "This change no longer fits the doc. Reject it, or ask Compose again.";
     renderCard(EDIT, TEXT, { error: message });
