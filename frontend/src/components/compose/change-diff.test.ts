@@ -30,11 +30,48 @@ describe("editDiff", () => {
     });
   });
 
-  it("does not fit when the quote is gone or repeated", () => {
+  it("does not fit when the quote is gone", () => {
     expect(editDiff("Nothing here.", anchor(0, 6, "frames"), "x").fits).toBe(false);
-    expect(editDiff("frames and frames", anchor(3, 9, "frames"), "x").fits).toBe(false);
     // Past the end of the block.
     expect(editDiff("Short.", anchor(40, 40, ""), "x").fits).toBe(false);
+  });
+
+  // The server re-anchors a quote that occurs more than once (anchors.py), so
+  // the preview picks the same occurrence instead of hiding Accept.
+  it("picks a repeated quote by its surrounding text, as the server does", () => {
+    // An earlier accepted change put a second "frames" before this one.
+    const markdown = "Real frames: pages map to frames.";
+    const moved = { ...anchor(13, 19, "frames"), prefix: "Pages map to ", suffix: "." };
+    expect(editDiff(markdown, moved, "slots")).toEqual({
+      fits: true,
+      before: "Real frames: pages map to ",
+      removed: "frames",
+      added: "slots",
+      after: ".",
+    });
+  });
+
+  it("breaks a tie by the occurrence nearest the old offset", () => {
+    expect(editDiff("frames and frames", anchor(3, 9, "frames"), "x")).toMatchObject({
+      fits: true,
+      before: "",
+      after: " and frames",
+    });
+    expect(editDiff("frames and frames", anchor(9, 15, "frames"), "x")).toMatchObject({
+      fits: true,
+      before: "frames and ",
+      after: "",
+    });
+  });
+
+  it("measures nearness in code points", () => {
+    // Six emoji: "frames" starts at code points 6 and 14 (UTF-16 12 and 20).
+    const markdown = `${"🙂".repeat(6)}frames--frames`;
+    expect(editDiff(markdown, anchor(11, 17, "frames"), "x")).toMatchObject({
+      fits: true,
+      before: `${"🙂".repeat(6)}frames--`,
+      after: "",
+    });
   });
 
   it("cuts long context at paragraph breaks with an ellipsis", () => {
