@@ -115,7 +115,7 @@ test.describe("Compose", () => {
     const bodies = await mockApi(page);
     await page.goto("/dev/doc");
 
-    const toggle = page.getByRole("button", { name: "Compose" });
+    const toggle = page.getByRole("button", { name: "Compose", exact: true });
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -159,7 +159,7 @@ test.describe("Compose", () => {
     await mockApi(page);
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto("/dev/doc");
-    await page.getByRole("button", { name: "Compose" }).click();
+    await page.getByRole("button", { name: "Compose", exact: true }).click();
     await expect(page.getByRole("complementary", { name: "Compose" })).toBeVisible();
 
     const overflow = await page.evaluate(
@@ -175,7 +175,7 @@ test.describe("Compose", () => {
     await page.setViewportSize({ width: 900, height: 768 });
     await page.goto("/dev/doc");
     await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Compose" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Compose", exact: true })).toBeHidden();
   });
 
   for (const [theme, accent] of [
@@ -190,7 +190,7 @@ test.describe("Compose", () => {
           document.documentElement.dataset.theme = "light";
         });
       }
-      const toggle = page.getByRole("button", { name: "Compose" });
+      const toggle = page.getByRole("button", { name: "Compose", exact: true });
       await toggle.focus();
       await expect(toggle).toHaveCSS("outline-style", "solid");
       await expect(toggle).toHaveCSS("outline-width", "2px");
@@ -204,5 +204,5 @@ test("hides Compose on phones", async ({ page }, testInfo) => {
   await mockApi(page);
   await page.goto("/dev/doc");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Preview doc");
-  await expect(page.getByRole("button", { name: "Compose" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Compose", exact: true })).toBeHidden();
 });
