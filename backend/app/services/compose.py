@@ -21,7 +21,7 @@ new blocks, its history entry and the change's new status are one commit.
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -58,10 +58,16 @@ logger = logging.getLogger(__name__)
 
 # All picked sources together, in code points.
 MAX_SOURCE_TEXT = 400_000
+# The doc as Compose sends it (doc_context's JSON), in code points. With the
+# sources' cap, a request stays well inside the model's context window.
+MAX_DOC_TEXT = 400_000
 # Claude's note is shown to the user; a runaway one is cut.
 MAX_MESSAGE = 2_000
 
 SOURCES_TOO_LONG = "These sources are too long to use together. Pick fewer sources."
+DOC_TOO_LONG = (
+    "This doc is too long for Compose. Move some sections into another doc, then try again."
+)
 
 
 ALREADY_DECIDED = "This change was already accepted or rejected."
@@ -71,6 +77,11 @@ NO_LONGER_FITS = "This change no longer fits the doc. Reject it, or ask Compose 
 class SourcesTooLongError(Exception):
     def __init__(self) -> None:
         super().__init__(SOURCES_TOO_LONG)
+
+
+class DocTooLongError(Exception):
+    def __init__(self) -> None:
+        super().__init__(DOC_TOO_LONG)
 
 
 class ChangeAlreadyDecidedError(Exception):
@@ -237,21 +248,39 @@ def _change_read(
     )
 
 
-def propose(
+@dataclass(frozen=True)
+class Prepared:
+    """A checked Compose request, as plain values: no database row, so no session needed."""
+
+    doc_id: int
+    doc_public_id: uuid.UUID
+    workspace_id: int
+    user_id: int
+    blocks: list[dict[str, Any]]
+    revision: int
+    session_pk: int | None
+    picked: list[dict[str, str]]
+    sources_json: str | None
+    doc_json: str
+    prompt: str
+    # Kept out of reprs, so it can't show in a traceback or a log line.
+    api_key: str = field(repr=False)
+
+
+def prepare(
     session: Session,
     box: KeyBox,
-    make_client: ClaudeClientFactory,
     user_id: int,
     doc: Doc,
     workspace: Workspace,
     body: ComposeRequest,
-) -> ComposeResponse:
-    """Ask Claude for changes to `doc` and store the ones that fit. The doc isn't changed.
+) -> Prepared:
+    """Check a Compose request and gather what the call needs. Nothing is sent yet.
 
     Raises StacksSourceNotFoundError, SourcesTooLongError,
-    ComposeSessionNotFoundError, KeyNotSavedError or UndecryptableKeyError
-    before Claude is called; ClaudeError if Claude fails or proposes nothing
-    usable; DocNotFoundError if the doc was deleted meanwhile.
+    ComposeSessionNotFoundError, DocTooLongError, KeyNotSavedError or
+    UndecryptableKeyError. Ends the read, so no transaction stays open while
+    Claude works.
     """
     assert doc.id is not None and workspace.id is not None
     # Copied out: the rollback below expires every loaded row.
@@ -262,6 +291,9 @@ def propose(
     session_pk: int | None = None
     if body.session_id is not None:
         session_pk = _session_for_doc(session, user_id, doc_id, body.session_id).id
+    doc_json = compose_prompt.doc_context(title, blocks)
+    if len(doc_json) > MAX_DOC_TEXT:
+        raise DocTooLongError
     api_key = api_keys.load_key(session, box, user_id, api_keys.ANTHROPIC)
     picked = sorted(
         ({"id": str(source.public_id), "content_hash": source.content_hash} for source in sources),
@@ -271,16 +303,47 @@ def propose(
         compose_prompt.SourceText(id=source.public_id, title=source.title, text=source.text)
         for source in sources
     ]
-    # End the read: no transaction stays open while Claude works.
     session.rollback()
-
-    reply = claude.compose_changes(
-        make_client(api_key),
+    return Prepared(
+        doc_id=doc_id,
+        doc_public_id=doc_public_id,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        blocks=blocks,
+        revision=revision,
+        session_pk=session_pk,
+        picked=picked,
         sources_json=compose_prompt.sources_context(texts) if texts else None,
-        doc_json=compose_prompt.doc_context(title, blocks),
+        doc_json=doc_json,
         prompt=body.prompt,
+        api_key=api_key,
     )
-    message, usable = _usable_changes(reply.output, blocks)
+
+
+def call(
+    make_client: ClaudeClientFactory,
+    prepared: Prepared,
+    on_progress: claude.ComposeProgress | None = None,
+) -> claude.ComposeReply:
+    """Ask Claude for changes. Raises ClaudeError. Needs no database session."""
+    return claude.compose_changes(
+        make_client(prepared.api_key),
+        sources_json=prepared.sources_json,
+        doc_json=prepared.doc_json,
+        prompt=prepared.prompt,
+        on_progress=on_progress,
+    )
+
+
+def store(session: Session, prepared: Prepared, reply: claude.ComposeReply) -> ComposeResponse:
+    """Store the changes in `reply` that fit the doc as Compose saw it. The doc isn't changed.
+
+    Raises ClaudeError if Claude proposed changes and none fit, DocNotFoundError
+    if the doc was deleted meanwhile, or ComposeSessionNotFoundError if the
+    session was.
+    """
+    message, usable = _usable_changes(reply.output, prepared.blocks)
+    doc_id = prepared.doc_id
 
     # FOR SHARE: the doc can't be deleted while its changes are written.
     if (
@@ -289,15 +352,17 @@ def propose(
     ):
         session.rollback()
         raise DocNotFoundError
-    if session_pk is None:
-        compose_session = ComposeSession(workspace_id=workspace_id, doc_id=doc_id, user_id=user_id)
+    if prepared.session_pk is None:
+        compose_session = ComposeSession(
+            workspace_id=prepared.workspace_id, doc_id=doc_id, user_id=prepared.user_id
+        )
         session.add(compose_session)
         session.flush()
         next_position = 0
     else:
         # Locked, so two prompts into one session can't take the same positions.
         found = session.exec(
-            select(ComposeSession).where(ComposeSession.id == session_pk).with_for_update()
+            select(ComposeSession).where(ComposeSession.id == prepared.session_pk).with_for_update()
         ).first()
         if found is None:
             session.rollback()
@@ -305,7 +370,9 @@ def propose(
         compose_session = found
         compose_session.updated_at = func.now()  # type: ignore[assignment]
         last = session.exec(
-            select(func.max(ProposedChange.position)).where(ProposedChange.session_id == session_pk)
+            select(func.max(ProposedChange.position)).where(
+                ProposedChange.session_id == prepared.session_pk
+            )
         ).one()
         next_position = 0 if last is None else last + 1
 
@@ -318,11 +385,11 @@ def propose(
             kind=item.payload.kind,
             change=item.payload.model_dump(mode="json"),
             summary=item.summary,
-            prompt=body.prompt,
+            prompt=prepared.prompt,
             # The column holds 64 characters; model ids are far shorter.
             model=reply.model[:64],
-            sources=picked,
-            base_revision=revision,
+            sources=prepared.picked,
+            base_revision=prepared.revision,
         )
         for offset, item in enumerate(usable)
     ]
@@ -331,11 +398,33 @@ def propose(
     session.refresh(compose_session)
     for change in changes:
         session.refresh(change)
+    doc_public_id = prepared.doc_public_id
     return ComposeResponse(
         session=_session_read(compose_session, doc_public_id),
         message=message,
         changes=[_change_read(c, compose_session.public_id, doc_public_id) for c in changes],
     )
+
+
+def propose(
+    session: Session,
+    box: KeyBox,
+    make_client: ClaudeClientFactory,
+    user_id: int,
+    doc: Doc,
+    workspace: Workspace,
+    body: ComposeRequest,
+) -> ComposeResponse:
+    """Ask Claude for changes to `doc` and store the ones that fit, in one request.
+
+    Raises what prepare(), call() and store() raise: before Claude is called,
+    StacksSourceNotFoundError, SourcesTooLongError, ComposeSessionNotFoundError,
+    DocTooLongError, KeyNotSavedError or UndecryptableKeyError; ClaudeError if
+    Claude fails or proposes nothing usable; DocNotFoundError if the doc was
+    deleted meanwhile.
+    """
+    prepared = prepare(session, box, user_id, doc, workspace, body)
+    return store(session, prepared, call(make_client, prepared))
 
 
 def read_session(session: Session, compose_session: ComposeSession) -> ComposeSessionDetail:
