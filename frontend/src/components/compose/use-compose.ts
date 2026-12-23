@@ -30,6 +30,8 @@ export interface ComposeState {
   run: (prompt: string, sourceIds: string[]) => Promise<boolean>;
   /** Stops reading the running prompt's stream. The server still finishes and stores it. */
   abort: () => void;
+  /** Ends the session in the interface: aborts any run and forgets every turn. */
+  reset: () => void;
 }
 
 /**
@@ -52,6 +54,16 @@ export function useCompose(docId: string): ComposeState {
   }, []);
 
   useEffect(() => abort, [abort]);
+
+  const reset = useCallback(() => {
+    abort();
+    setSessionId(null);
+    setTurns([]);
+    setChanges([]);
+    setPending(null);
+    setProgress(null);
+    setError(null);
+  }, [abort]);
 
   const run = useCallback(
     async (prompt: string, sourceIds: string[]) => {
@@ -103,5 +115,6 @@ export function useCompose(docId: string): ComposeState {
     error,
     run,
     abort,
+    reset,
   };
 }
