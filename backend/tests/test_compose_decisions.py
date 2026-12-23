@@ -687,7 +687,14 @@ def test_deciding_waits_for_a_decision_in_progress(
 
 
 @pytest.mark.parametrize("action", ["accept", "reject"])
-def test_deciding_a_change_locks_the_doc_first(ada: Person, db_engine: Engine, action: str) -> None:
+# FOR UPDATE is what deleting the doc takes; FOR SHARE is what `propose` takes
+# while it writes changes. A decision that took only a share lock on the doc
+# would pass the first and then, accepting, have to upgrade it for its UPDATE:
+# two accepts on one doc would deadlock.
+@pytest.mark.parametrize("held", ["UPDATE", "SHARE"])
+def test_deciding_a_change_locks_the_doc_first(
+    ada: Person, db_engine: Engine, action: str, held: str
+) -> None:
     """A decision locks the doc before the change, the same order as deleting the doc.
 
     Deleting a doc locks it and then its changes (the cascade). If a decision
@@ -705,7 +712,7 @@ def test_deciding_a_change_locks_the_doc_first(ada: Person, db_engine: Engine, a
 
     with db_engine.connect() as holder:
         holder.execute(
-            text("SELECT 1 FROM doc WHERE public_id = :id FOR UPDATE"), {"id": doc["id"]}
+            text(f"SELECT 1 FROM doc WHERE public_id = :id FOR {held}"), {"id": doc["id"]}
         )
         thread = threading.Thread(target=decide)
         thread.start()
