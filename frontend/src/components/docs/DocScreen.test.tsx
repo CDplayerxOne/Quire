@@ -613,6 +613,15 @@ describe("DocScreen, Compose", () => {
     expect(composeToggle()).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("keeps the toggle on narrow screens while the panel is open", async () => {
+    await openCompose();
+    // A window narrowed (or a tablet turned) below 1024px still shows how to close
+    // Compose, and closing has somewhere to return focus.
+    expect(composeToggle()).not.toHaveClass("max-lg:hidden");
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    expect(composeToggle()).toHaveClass("max-lg:hidden");
+  });
+
   it("closes from the toggle too", async () => {
     await openCompose();
     await userEvent.click(composeToggle());
