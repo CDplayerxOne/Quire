@@ -9,6 +9,8 @@ import { createLinkRouter } from "@/test/link-router";
 import { server } from "@/test/msw";
 import { renderWithQuery } from "@/test/render";
 
+import type { ProposedChange } from "@/components/compose/compose-api";
+
 import { DocScreen } from "./DocScreen";
 import type { Doc } from "./docs-api";
 
@@ -695,5 +697,415 @@ describe("DocScreen, Compose", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent.map((s) => s.session_id)).toEqual([null, null]);
+  });
+});
+
+describe("DocScreen, reviewing Compose's changes", () => {
+  const STALE = "This doc changed since you opened it. Reload to see the latest version.";
+  const NO_LONGER_FITS = "This change no longer fits the doc. Reject it, or ask Compose again.";
+  const ALREADY = "This change was already accepted or rejected.";
+
+  function proposed(position: number, summary: string, change: ProposedChange["change"]) {
+    return {
+      id: `pc${position + 1}`,
+      session_id: "cs1",
+      doc_id: DOC_ID,
+      position,
+      kind: change.kind,
+      change,
+      summary,
+      prompt: "Tighten it",
+      status: "proposed",
+      base_revision: 3,
+      created_at: "2026-12-23T10:00:00Z",
+      decided_at: null,
+    } as ProposedChange;
+  }
+
+  const CHANGES: ProposedChange[] = [
+    proposed(0, "Define a frame", {
+      kind: "edit_text",
+      anchor: { block_id: "b1", start: 24, end: 30, quote: "frames", prefix: "", suffix: "" },
+      markdown: "page frames",
+    }),
+    proposed(1, "Explain the lookup", {
+      kind: "insert_block",
+      after_block_id: "b2",
+      block: { id: "nb1", type: "text", markdown: "The TLB is checked first." },
+    }),
+    proposed(2, "Drop the widget", { kind: "delete_block", block_id: "b3" }),
+  ];
+
+  /** Applies a change the way the server would, closely enough for the screen. */
+  function applied(doc: Doc, change: ProposedChange): Doc {
+    let blocks = doc.blocks;
+    if (change.change.kind === "edit_text") {
+      const { anchor, markdown } = change.change;
+      blocks = blocks.map((b) =>
+        b.id === anchor.block_id && b.type === "text"
+          ? { ...b, markdown: b.markdown.replace(anchor.quote, markdown) }
+          : b,
+      );
+    } else if (change.change.kind === "insert_block") {
+      const { after_block_id, block } = change.change;
+      const at = after_block_id === null ? 0 : blocks.findIndex((b) => b.id === after_block_id) + 1;
+      blocks = [...blocks.slice(0, at), block, ...blocks.slice(at)];
+    } else {
+      const { block_id } = change.change;
+      blocks = blocks.filter((b) => b.id !== block_id);
+    }
+    return { ...doc, blocks, revision: doc.revision + 1 };
+  }
+
+  type Answer = { status: number; detail: string } | undefined;
+
+  /**
+   * Serves the doc, Stacks, a stream that proposes `changes`, and the
+   * decision routes. `answer` can refuse a decision; otherwise it succeeds.
+   */
+  function serveReview(
+    options: {
+      changes?: ProposedChange[];
+      answer?: (decision: "accept" | "reject", id: string, call: number) => Answer;
+    } = {},
+  ) {
+    const { changes = CHANGES, answer = () => undefined } = options;
+    let current: Doc = DOC;
+    const log = { accepted: [] as { id: string; revision: number }[], rejected: [] as string[], docReads: 0 };
+    let calls = 0;
+    server.use(
+      http.get("*/api/backend/workspaces", () =>
+        HttpResponse.json([{ id: 2, public_id: "w2", user_id: 9, name: "Operating systems" }]),
+      ),
+      http.get(`*/api/backend/docs/${DOC_ID}`, () => {
+        log.docReads += 1;
+        return HttpResponse.json(current);
+      }),
+      http.get("*/api/backend/workspaces/w2/stacks", () => HttpResponse.json([])),
+      http.post(`*/api/backend/docs/${DOC_ID}/compose/stream`, () => {
+        const body = `event: done\ndata: ${JSON.stringify({
+          session: { id: "cs1", doc_id: DOC_ID, created_at: "", updated_at: "" },
+          message: "I've proposed three changes.",
+          changes,
+        })}\n\n`;
+        return new HttpResponse(body, { headers: { "content-type": "text/event-stream" } });
+      }),
+      http.post("*/api/backend/compose/changes/:id/accept", async ({ request, params }) => {
+        const id = String(params.id);
+        const { revision } = (await request.json()) as { revision: number };
+        log.accepted.push({ id, revision });
+        const refused = answer("accept", id, ++calls);
+        if (refused) return HttpResponse.json({ detail: refused.detail }, { status: refused.status });
+        const change = changes.find((c) => c.id === id)!;
+        current = applied(current, change);
+        return HttpResponse.json({ doc: current, change: { ...change, status: "accepted" } });
+      }),
+      http.post("*/api/backend/compose/changes/:id/reject", ({ params }) => {
+        const id = String(params.id);
+        log.rejected.push(id);
+        const refused = answer("reject", id, ++calls);
+        if (refused) return HttpResponse.json({ detail: refused.detail }, { status: refused.status });
+        const change = changes.find((c) => c.id === id)!;
+        return HttpResponse.json({ ...change, status: "rejected" });
+      }),
+    );
+    return log;
+  }
+
+  const card = (n: number) => screen.getByRole("group", { name: new RegExp(`^Change ${n}: `) });
+  const queryCard = (n: number) =>
+    screen.queryByRole("group", { name: new RegExp(`^Change ${n}: `) });
+  const promptBox = () => screen.getByRole("textbox", { name: "Message Compose" });
+  const banner = () => screen.getByRole("banner");
+
+  async function propose() {
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(screen.getByRole("button", { name: "Compose" }));
+    await userEvent.type(promptBox(), "Tighten it");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("I've proposed three changes.");
+  }
+
+  function follows(a: Element, b: Element) {
+    return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  it("cards appear below the blocks they change", async () => {
+    serveReview();
+    await propose();
+
+    const paging = screen.getByRole("heading", { level: 2, name: "Paging" });
+    const image = screen.getByRole("img", { name: "A TLB lookup" });
+    // The first is the widget itself; its removal card shows it again, dimmed.
+    const [widget] = screen.getAllByText("This widget can't be shown yet.");
+    expect(within(card(3)).getByText("Removes this widget.")).toBeInTheDocument();
+    const tlb = screen.getByRole("heading", { level: 3, name: "The TLB" });
+    expect(card(1)).toHaveAccessibleName("Change 1: edit text");
+    expect(card(2)).toHaveAccessibleName("Change 2: new text block");
+    expect(card(3)).toHaveAccessibleName("Change 3: remove block");
+    // Each card sits after its block and before the next one.
+    expect(follows(paging, card(1)) && follows(card(1), image)).toBe(true);
+    expect(follows(image, card(2)) && follows(card(2), widget)).toBe(true);
+    expect(follows(widget, card(3)) && follows(card(3), tlb)).toBe(true);
+    // The doc itself still reads as it is.
+    expect(screen.getByRole("article")).toHaveTextContent("Pages map to frames.");
+  });
+
+  it("puts an insert at the top above the first block", async () => {
+    serveReview({
+      changes: [
+        proposed(0, "Add an intro", {
+          kind: "insert_block",
+          after_block_id: null,
+          block: { id: "nb1", type: "text", markdown: "An intro." },
+        }),
+      ],
+    });
+    await propose();
+    expect(follows(card(1), screen.getByRole("heading", { level: 2, name: "Paging" }))).toBe(true);
+    expect(follows(screen.getByRole("heading", { level: 1 }), card(1))).toBe(true);
+  });
+
+  it("Accept sends the doc's revision and shows the updated doc", async () => {
+    const log = serveReview();
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Accept change 1" }));
+
+    await waitFor(() => expect(queryCard(1)).not.toBeInTheDocument());
+    expect(log.accepted).toEqual([{ id: "pc1", revision: 3 }]);
+    expect(screen.getByRole("article")).toHaveTextContent("Pages map to page frames.");
+    expect(card(2)).toBeInTheDocument();
+  });
+
+  it("Accept all accepts in order with each new revision", async () => {
+    const log = serveReview();
+    await propose();
+
+    await userEvent.click(within(banner()).getByRole("button", { name: "Accept all" }));
+
+    await waitFor(() => expect(log.accepted).toHaveLength(3));
+    expect(log.accepted).toEqual([
+      { id: "pc1", revision: 3 },
+      { id: "pc2", revision: 4 },
+      { id: "pc3", revision: 5 },
+    ]);
+    await waitFor(() => expect(queryCard(3)).not.toBeInTheDocument());
+    expect(screen.getByText("The TLB is checked first.")).toBeInTheDocument();
+    expect(screen.queryByText("This widget can't be shown yet.")).not.toBeInTheDocument();
+    expect(await screen.findByText("Accepted 3 changes.")).toBeInTheDocument();
+  });
+
+  it("Accept all stops at the first failure and says why", async () => {
+    const log = serveReview({
+      answer: (_, id) => (id === "pc2" ? { status: 500, detail: "boom" } : undefined),
+    });
+    await propose();
+
+    await userEvent.click(within(banner()).getByRole("button", { name: "Accept all" }));
+
+    expect(await screen.findByText("Couldn't accept this change. Try again.")).toBeInTheDocument();
+    expect(log.accepted.map((a) => a.id)).toEqual(["pc1", "pc2"]);
+    expect(queryCard(1)).not.toBeInTheDocument();
+    expect(card(2)).toBeInTheDocument();
+    expect(card(3)).toBeInTheDocument();
+    expect(screen.getByRole("article")).toHaveTextContent("Pages map to page frames.");
+  });
+
+  it("Reject all rejects every pending change in order", async () => {
+    const log = serveReview();
+    await propose();
+
+    await userEvent.click(within(banner()).getByRole("button", { name: "Reject all" }));
+
+    await waitFor(() => expect(log.rejected).toEqual(["pc1", "pc2", "pc3"]));
+    expect(await screen.findByText("Rejected 3 changes.")).toBeInTheDocument();
+    expect(queryCard(1)).not.toBeInTheDocument();
+    expect(log.accepted).toEqual([]);
+  });
+
+  it("Reject removes the card and leaves the doc", async () => {
+    const log = serveReview();
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Reject change 1" }));
+
+    await waitFor(() => expect(queryCard(1)).not.toBeInTheDocument());
+    expect(log.rejected).toEqual(["pc1"]);
+    expect(screen.getByRole("article")).toHaveTextContent("Pages map to frames.");
+    expect(log.docReads).toBe(1);
+  });
+
+  it("a stale revision offers Reload doc", async () => {
+    const log = serveReview({
+      answer: (_, __, call) => (call === 1 ? { status: 409, detail: STALE } : undefined),
+    });
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Accept change 1" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(STALE);
+    expect(card(1)).toBeInTheDocument();
+    await userEvent.click(within(alert).getByRole("button", { name: "Reload doc" }));
+    await waitFor(() => expect(log.docReads).toBe(2));
+    await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Accept change 1" }));
+    await waitFor(() => expect(queryCard(1)).not.toBeInTheDocument());
+  });
+
+  it("a change that no longer fits keeps its card with the server's message", async () => {
+    serveReview({ answer: () => ({ status: 409, detail: NO_LONGER_FITS }) });
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Accept change 1" }));
+
+    expect(await within(card(1)).findByText(NO_LONGER_FITS)).toBeInTheDocument();
+    expect(within(card(1)).queryByRole("button", { name: "Accept change 1" })).not.toBeInTheDocument();
+    expect(within(card(1)).getByRole("button", { name: "Reject change 1" })).toBeEnabled();
+    const panel = screen.getByRole("complementary", { name: "Compose" });
+    expect(within(panel).getByRole("button", { name: /^1\. Define a frame/ })).toHaveTextContent(
+      "Doesn't fit",
+    );
+  });
+
+  it("an already decided change syncs from the session", async () => {
+    serveReview({ answer: () => ({ status: 409, detail: ALREADY }) });
+    server.use(
+      http.get("*/api/backend/compose/sessions/cs1", () =>
+        HttpResponse.json({
+          session: { id: "cs1", doc_id: DOC_ID, created_at: "", updated_at: "" },
+          changes: [
+            { ...CHANGES[0], status: "accepted" },
+            CHANGES[1],
+            { ...CHANGES[2], status: "rejected" },
+          ],
+        }),
+      ),
+    );
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Accept change 1" }));
+
+    await waitFor(() => expect(queryCard(1)).not.toBeInTheDocument());
+    expect(queryCard(3)).not.toBeInTheDocument();
+    expect(card(2)).toBeInTheDocument();
+    const panel = screen.getByRole("complementary", { name: "Compose" });
+    expect(within(panel).getByText(/^1\. Define a frame/).closest("li")).toHaveTextContent("Accepted");
+    expect(within(panel).getByText(/^3\. Drop the widget/).closest("li")).toHaveTextContent("Rejected");
+  });
+
+  it("drops a change that's gone and says so", async () => {
+    serveReview({ answer: () => ({ status: 404, detail: "Change not found" }) });
+    await propose();
+
+    await userEvent.click(within(card(2)).getByRole("button", { name: "Accept change 2" }));
+
+    expect(await screen.findByText("This change is gone.")).toBeInTheDocument();
+    expect(queryCard(2)).not.toBeInTheDocument();
+    expect(card(1)).toBeInTheDocument();
+  });
+
+  it("asks a signed-out person to sign in again", async () => {
+    serveReview({ answer: () => ({ status: 401, detail: "Not authenticated" }) });
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Reject change 1" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended. Sign in again to review changes.");
+    expect(card(1)).toBeInTheDocument();
+  });
+
+  it("focus moves to the next change, then to the prompt", async () => {
+    serveReview();
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Accept change 1" }));
+    await waitFor(() => expect(card(2)).toHaveFocus());
+    await userEvent.click(within(card(3)).getByRole("button", { name: "Reject change 3" }));
+    // The next pending one after it, or the first when it was the last.
+    await waitFor(() => expect(card(2)).toHaveFocus());
+    await userEvent.click(within(card(2)).getByRole("button", { name: "Reject change 2" }));
+    await waitFor(() => expect(promptBox()).toHaveFocus());
+  });
+
+  it("each decision is announced", async () => {
+    serveReview();
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Accept change 1" }));
+    const live = await screen.findByText("Change 1 accepted.");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    await userEvent.click(within(card(2)).getByRole("button", { name: "Reject change 2" }));
+    expect(await screen.findByText("Change 2 rejected.")).toBe(live);
+  });
+
+  it("the top bar counts pending changes", async () => {
+    serveReview();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(screen.getByRole("button", { name: "Compose" }));
+    expect(within(banner()).queryByRole("button", { name: "Accept all" })).not.toBeInTheDocument();
+    await userEvent.type(promptBox(), "Tighten it");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(await within(banner()).findByText("3 proposed changes")).toBeInTheDocument();
+    // Before Edit and Compose.
+    const acceptAll = within(banner()).getByRole("button", { name: "Accept all" });
+    const rejectAll = within(banner()).getByRole("button", { name: "Reject all" });
+    expect(follows(rejectAll, acceptAll)).toBe(true);
+    expect(follows(acceptAll, within(banner()).getByRole("button", { name: "Edit" }))).toBe(true);
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Reject change 1" }));
+    expect(await within(banner()).findByText("2 proposed changes")).toBeInTheDocument();
+    await userEvent.click(within(card(2)).getByRole("button", { name: "Reject change 2" }));
+    expect(await within(banner()).findByText("1 proposed change")).toBeInTheDocument();
+    await userEvent.click(within(card(3)).getByRole("button", { name: "Reject change 3" }));
+    await waitFor(() =>
+      expect(within(banner()).queryByRole("button", { name: "Accept all" })).not.toBeInTheDocument(),
+    );
+    expect(within(banner()).queryByText(/proposed change/)).not.toBeInTheDocument();
+  });
+
+  it("summary rows jump to their card", async () => {
+    serveReview();
+    await propose();
+    const panel = screen.getByRole("complementary", { name: "Compose" });
+
+    await userEvent.click(within(panel).getByRole("button", { name: /^3\. Drop the widget/ }));
+
+    expect(card(3)).toHaveFocus();
+  });
+
+  it("asks before closing with pending changes", async () => {
+    serveReview();
+    await propose();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    expect(confirm).toHaveBeenCalledWith(
+      "Close Compose? Changes you haven't accepted won't be shown again.",
+    );
+    expect(card(1)).toBeInTheDocument();
+
+    confirm.mockReturnValue(true);
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    expect(screen.queryByRole("complementary", { name: "Compose" })).not.toBeInTheDocument();
+    expect(queryCard(1)).not.toBeInTheDocument();
+  });
+
+  it("doesn't ask before closing once every change is decided", async () => {
+    serveReview();
+    await propose();
+    await userEvent.click(within(banner()).getByRole("button", { name: "Reject all" }));
+    await waitFor(() => expect(queryCard(3)).not.toBeInTheDocument());
+    const confirm = vi.spyOn(window, "confirm");
+
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

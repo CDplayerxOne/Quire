@@ -11,11 +11,14 @@ import { listSources, sourcesKey, type SourceSummary } from "@/components/stacks
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 
+import { changeCardId } from "./ChangeCard";
 import { changeKindLabel, type ComposeProgress, type ProposedChange } from "./compose-api";
 import { SourcePicker } from "./SourcePicker";
 import type { ComposeState } from "./use-compose";
 
 export const COMPOSE_PANEL_ID = "compose-panel";
+/** The prompt's id, so focus can come back to it once every change is decided. */
+export const COMPOSE_PROMPT_ID = "compose-prompt";
 
 export interface ComposePanelProps {
   doc: Doc;
@@ -120,6 +123,7 @@ export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
             changes={turn.changeIds
               .map((id) => compose.changes.find((c) => c.id === id))
               .filter((c): c is ProposedChange => c !== undefined)}
+            cardErrors={compose.cardErrors}
           />
         ))}
         {compose.pending !== null && <PromptBubble>{compose.pending}</PromptBubble>}
@@ -143,12 +147,12 @@ export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
         onSubmit={onSubmit}
         className="flex flex-col gap-2 border-t border-line-subtle px-[18px] pt-3.5 pb-[18px]"
       >
-        <label htmlFor={`${hintId}-prompt`} className="sr-only">
+        <label htmlFor={COMPOSE_PROMPT_ID} className="sr-only">
           Message Compose
         </label>
         <textarea
           ref={textarea}
-          id={`${hintId}-prompt`}
+          id={COMPOSE_PROMPT_ID}
           rows={3}
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
@@ -204,14 +208,30 @@ function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Where a change stands, for its summary row; null while it waits to be decided. */
+function rowStatus(change: ProposedChange, cardErrors: Record<string, string>): string | null {
+  if (change.status === "accepted") return "Accepted";
+  if (change.status === "rejected") return "Rejected";
+  return change.id in cardErrors ? "Doesn't fit" : null;
+}
+
+/** Scrolls to a change's card in the doc and moves focus to it. */
+function jumpTo(change: ProposedChange) {
+  const card = document.getElementById(changeCardId(change.id));
+  card?.scrollIntoView?.({ block: "center" });
+  card?.focus({ preventScroll: true });
+}
+
 function Turn({
   prompt,
   message,
   changes,
+  cardErrors,
 }: {
   prompt: string;
   message: string;
   changes: ProposedChange[];
+  cardErrors: Record<string, string>;
 }) {
   const listId = useId();
   return (
@@ -228,17 +248,37 @@ function Turn({
               Proposed changes
             </h3>
             <ol aria-labelledby={listId} className="flex flex-col gap-2">
-              {changes.map((change) => (
-                <li
-                  key={change.id}
-                  className="rounded-[10px] border border-line-strong px-3 py-2.5 text-[13px]"
-                >
-                  <div className="font-semibold text-fg">
-                    {change.position + 1}. {change.summary}
-                  </div>
-                  <div className="text-muted">{sentenceCase(changeKindLabel(change.kind))}</div>
-                </li>
-              ))}
+              {changes.map((change) => {
+                const status = rowStatus(change, cardErrors);
+                const content = (
+                  <>
+                    <span className="block font-semibold text-fg">
+                      {change.position + 1}. {change.summary}
+                    </span>
+                    <span className="block text-muted">
+                      {sentenceCase(changeKindLabel(change.kind))}
+                      {status && ` · ${status}`}
+                    </span>
+                  </>
+                );
+                const row = "w-full rounded-[10px] border border-line-strong px-3 py-2.5 text-left text-[13px]";
+                return (
+                  <li key={change.id}>
+                    {change.status === "proposed" ? (
+                      // Still pending: its card is in the doc, so the row jumps to it.
+                      <button
+                        type="button"
+                        className={`${row} transition-colors hover:bg-surface-3 max-sm:min-h-11 pointer-coarse:min-h-11`}
+                        onClick={() => jumpTo(change)}
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      <div className={row}>{content}</div>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           </>
         )}

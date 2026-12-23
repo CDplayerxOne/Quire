@@ -1,8 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { streamCompose, type ComposeProgress, type ProposedChange } from "./compose-api";
+import { docKey, docsKey, type Doc } from "@/components/docs/docs-api";
+import { ApiError } from "@/lib/api";
+
+import type { Decision } from "./ChangeCard";
+import {
+  acceptChange,
+  getComposeSession,
+  rejectChange,
+  streamCompose,
+  type ComposeProgress,
+  type ProposedChange,
+} from "./compose-api";
 
 /** One prompt in the session and what Compose answered. */
 export interface ComposeTurn {
@@ -12,6 +24,18 @@ export interface ComposeTurn {
   /** The changes this prompt proposed, in position order. */
   changeIds: string[];
 }
+
+/**
+ * Why the last decision failed, shown above the doc. A change that no longer
+ * fits is shown on its own card instead (`cardErrors`).
+ */
+export type DecisionError =
+  /** The doc changed since it was loaded: reload it, then decide again. */
+  | { kind: "stale"; detail: string }
+  /** The change was deleted with its doc or session; its card is dropped. */
+  | { kind: "gone" }
+  | { kind: "signed-out" }
+  | { kind: "failed"; decision: Decision };
 
 export interface ComposeState {
   /** Set after the first prompt; later prompts add to the same session. */
@@ -32,6 +56,38 @@ export interface ComposeState {
   abort: () => void;
   /** Ends the session in the interface: aborts any run and forgets every turn. */
   reset: () => void;
+
+  /** The changes still waiting for a decision, in position order. */
+  pendingChanges: ProposedChange[];
+  /** Accepts or rejects one change; resolves true when it's decided. */
+  decide: (change: ProposedChange, decision: Decision) => Promise<boolean>;
+  /** Accepts every pending change in position order; stops at the first failure. */
+  acceptAll: () => Promise<void>;
+  /** Rejects every pending change in position order; stops at the first failure. */
+  rejectAll: () => Promise<void>;
+  /** True while a decision is being sent. One at a time: each accept needs the new revision. */
+  deciding: boolean;
+  decisionError: DecisionError | null;
+  clearDecisionError: () => void;
+  /** The server's word, by change id, that a change no longer fits the doc. */
+  cardErrors: Record<string, string>;
+  /** The last decision, for a polite live region. */
+  announcement: string;
+}
+
+/** How one decision went, so a batch knows whether to go on. */
+type Outcome = "decided" | "failed";
+
+function isNoLongerFits(error: ApiError): boolean {
+  return error.status === 409 && /no longer fits/i.test(error.detail ?? "");
+}
+
+function isAlreadyDecided(error: ApiError): boolean {
+  return error.status === 409 && /already accepted or rejected/i.test(error.detail ?? "");
+}
+
+function plural(count: number): string {
+  return `${count} ${count === 1 ? "change" : "changes"}`;
 }
 
 /**
@@ -47,6 +103,17 @@ export function useCompose(docId: string): ComposeState {
   const [progress, setProgress] = useState<ComposeProgress | null>(null);
   const [error, setError] = useState<unknown>(null);
   const controller = useRef<AbortController | null>(null);
+  const queryClient = useQueryClient();
+  const [deciding, setDeciding] = useState(false);
+  const decidingRef = useRef(false);
+  const [decisionError, setDecisionError] = useState<DecisionError | null>(null);
+  const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
+  const [announcement, setAnnouncement] = useState("");
+  // The latest changes, for batches that run across several renders.
+  const changesRef = useRef<ProposedChange[]>([]);
+  useEffect(() => {
+    changesRef.current = changes;
+  }, [changes]);
 
   const abort = useCallback(() => {
     controller.current?.abort();
@@ -63,6 +130,9 @@ export function useCompose(docId: string): ComposeState {
     setPending(null);
     setProgress(null);
     setError(null);
+    setDecisionError(null);
+    setCardErrors({});
+    setAnnouncement("");
   }, [abort]);
 
   const run = useCallback(
@@ -105,7 +175,112 @@ export function useCompose(docId: string): ComposeState {
     [docId, sessionId],
   );
 
+  /** Puts the server's copy of these changes in place of ours. */
+  const replace = useCallback((fresh: ProposedChange[]) => {
+    setChanges((now) => now.map((c) => fresh.find((f) => f.id === c.id) ?? c));
+  }, []);
+
+  const decideOne = useCallback(
+    async (change: ProposedChange, decision: Decision): Promise<Outcome> => {
+      try {
+        if (decision === "accept") {
+          // The revision on screen, which is the latest after an earlier accept.
+          const doc = queryClient.getQueryData<Doc>(docKey(docId));
+          if (!doc) throw new ApiError(0, null);
+          const result = await acceptChange(change.id, doc.revision);
+          queryClient.setQueryData(docKey(docId), result.doc);
+          void queryClient.invalidateQueries({ queryKey: docsKey(result.doc.workspace_id) });
+          replace([result.change]);
+        } else {
+          replace([await rejectChange(change.id)]);
+        }
+        return "decided";
+      } catch (caught) {
+        const error = caught instanceof ApiError ? caught : new ApiError(0, null);
+        if (isNoLongerFits(error)) {
+          setCardErrors((now) => ({ ...now, [change.id]: error.detail ?? "" }));
+        } else if (isAlreadyDecided(error)) {
+          // Decided elsewhere (another tab): take the session's word for every change.
+          try {
+            replace((await getComposeSession(change.session_id)).changes);
+          } catch {
+            setDecisionError({ kind: "failed", decision });
+          }
+        } else if (error.status === 409) {
+          setDecisionError({ kind: "stale", detail: error.detail ?? "" });
+        } else if (error.status === 404) {
+          setChanges((now) => now.filter((c) => c.id !== change.id));
+          setDecisionError({ kind: "gone" });
+        } else if (error.status === 401) {
+          setDecisionError({ kind: "signed-out" });
+        } else {
+          setDecisionError({ kind: "failed", decision });
+        }
+        return "failed";
+      }
+    },
+    [docId, queryClient, replace],
+  );
+
+  /** Runs `work` as the one decision in flight; refuses while another runs. */
+  const exclusive = useCallback(async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
+    if (decidingRef.current) return undefined;
+    decidingRef.current = true;
+    setDeciding(true);
+    setDecisionError(null);
+    try {
+      return await work();
+    } finally {
+      decidingRef.current = false;
+      setDeciding(false);
+    }
+  }, []);
+
+  const decide = useCallback(
+    async (change: ProposedChange, decision: Decision) => {
+      const outcome = await exclusive(() => decideOne(change, decision));
+      if (outcome !== "decided") return false;
+      setAnnouncement(
+        `Change ${change.position + 1} ${decision === "accept" ? "accepted" : "rejected"}.`,
+      );
+      return true;
+    },
+    [exclusive, decideOne],
+  );
+
+  const decideAll = useCallback(
+    async (decision: Decision) => {
+      await exclusive(async () => {
+        const queue = changesRef.current.filter((c) => c.status === "proposed");
+        let done = 0;
+        for (const change of queue) {
+          if ((await decideOne(change, decision)) !== "decided") break;
+          done += 1;
+        }
+        if (done > 0) {
+          setAnnouncement(`${decision === "accept" ? "Accepted" : "Rejected"} ${plural(done)}.`);
+        }
+      });
+    },
+    [exclusive, decideOne],
+  );
+
+  const acceptAll = useCallback(() => decideAll("accept"), [decideAll]);
+  const rejectAll = useCallback(() => decideAll("reject"), [decideAll]);
+  const clearDecisionError = useCallback(() => setDecisionError(null), []);
+
+  const pendingChanges = useMemo(() => changes.filter((c) => c.status === "proposed"), [changes]);
+
   return {
+    pendingChanges,
+    decide,
+    acceptAll,
+    rejectAll,
+    deciding,
+    decisionError,
+    clearDecisionError,
+    cardErrors,
+    announcement,
     sessionId,
     turns,
     changes,

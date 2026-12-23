@@ -3,10 +3,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { COMPOSE_PANEL_ID, ComposePanel } from "@/components/compose/ComposePanel";
-import { useCompose } from "@/components/compose/use-compose";
+import { ChangeCard, changeCardId, type Decision } from "@/components/compose/ChangeCard";
+import type { ProposedChange } from "@/components/compose/compose-api";
+import {
+  COMPOSE_PANEL_ID,
+  COMPOSE_PROMPT_ID,
+  ComposePanel,
+} from "@/components/compose/ComposePanel";
+import { useCompose, type DecisionError } from "@/components/compose/use-compose";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 
@@ -152,6 +158,9 @@ function LoadedDoc({
   const [titleError, setTitleError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [reloadFailed, setReloadFailed] = useState(false);
+  // Set as a decision starts: once it's done, focus moves on from that change.
+  const focusAfter = useRef<ProposedChange | "all" | null>(null);
+  const pending = composing ? compose.pendingChanges : NO_CHANGES;
 
   const dirty = editing && hasChanges(draft, base);
 
@@ -219,11 +228,43 @@ function LoadedDoc({
 
   function closeCompose() {
     if (compose.running && !window.confirm(CLOSE_WHILE_RUNNING)) return;
+    if (!compose.running && pending.length > 0 && !window.confirm(CLOSE_WITH_PENDING)) return;
     // Closing ends the session in the interface; a running call still
     // finishes on the server and is stored.
     compose.reset();
     setComposing(false);
     composeToggleRef.current?.focus();
+  }
+
+  function decide(change: ProposedChange, decision: Decision) {
+    if (compose.deciding) return;
+    focusAfter.current = change;
+    void compose.decide(change, decision);
+  }
+
+  function decideAll(decision: Decision) {
+    if (compose.deciding) return;
+    focusAfter.current = "all";
+    void (decision === "accept" ? compose.acceptAll() : compose.rejectAll());
+  }
+
+  // Once a decision is done, focus goes to the next pending change after the
+  // one decided (or the first), and to the prompt when none is left. A change
+  // still pending after a failure keeps focus where it was.
+  useEffect(() => {
+    const from = focusAfter.current;
+    if (from === null || compose.deciding) return;
+    focusAfter.current = null;
+    if (from !== "all" && pending.some((c) => c.id === from.id)) return;
+    const next =
+      from === "all" ? pending[0] : (pending.find((c) => c.position > from.position) ?? pending[0]);
+    document.getElementById(next ? changeCardId(next.id) : COMPOSE_PROMPT_ID)?.focus();
+  }, [compose.deciding, pending]);
+
+  async function reloadForDecision() {
+    const fresh = await refetch();
+    if (fresh) compose.clearDecisionError();
+    setReloadFailed(!fresh);
   }
 
   async function reload() {
@@ -266,6 +307,24 @@ function LoadedDoc({
 
   const actions = (
     <>
+      {pending.length > 0 && (
+        <>
+          <span className="text-[13px] font-semibold text-fg">
+            {pending.length} proposed {pending.length === 1 ? "change" : "changes"}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={compose.deciding}
+            onClick={() => decideAll("reject")}
+          >
+            Reject all
+          </Button>
+          <Button type="button" disabled={compose.deciding} onClick={() => decideAll("accept")}>
+            Accept all
+          </Button>
+        </>
+      )}
       {editing && (
         <>
           <span role="status" className="text-[13px] text-muted">
@@ -325,6 +384,14 @@ function LoadedDoc({
         <div className="min-w-0 flex-1">
           <Column>
             {newDoc.isError && <NewDocError error={newDoc.error} next={docHref(doc.id)} />}
+            {composing && compose.decisionError && (
+              <DecisionCallout
+                error={compose.decisionError}
+                docId={doc.id}
+                reloadFailed={reloadFailed}
+                onReload={() => void reloadForDecision()}
+              />
+            )}
             {editing && save.isError && (
               <SaveError
                 error={save.error}
@@ -347,7 +414,20 @@ function LoadedDoc({
                 </fieldset>
               </>
             ) : (
-              <DocArticle doc={doc} />
+              <DocArticle
+                doc={doc}
+                changes={pending}
+                renderCard={(change, block) => (
+                  <ChangeCard
+                    key={change.id}
+                    change={change}
+                    block={block}
+                    disabled={compose.deciding}
+                    error={compose.cardErrors[change.id] ?? null}
+                    onDecide={(decision) => decide(change, decision)}
+                  />
+                )}
+              />
             )}
           </Column>
         </div>
@@ -355,9 +435,17 @@ function LoadedDoc({
           <ComposePanel doc={doc} compose={compose} onClose={closeCompose} />
         )}
       </div>
+      {/* Says how each decision went; mounted with the screen so it's heard. */}
+      <p aria-live="polite" className="sr-only">
+        {composing ? compose.announcement : ""}
+      </p>
     </WorkspaceFrame>
   );
 }
+
+const NO_CHANGES: ProposedChange[] = [];
+
+const CLOSE_WITH_PENDING = "Close Compose? Changes you haven't accepted won't be shown again.";
 
 const CLOSE_WHILE_RUNNING =
   "Close Compose while it's working? It will still finish on your API key, but you won't see its changes here.";
@@ -413,19 +501,115 @@ function SaveError({
   );
 }
 
+function DecisionCallout({
+  error,
+  docId,
+  reloadFailed,
+  onReload,
+}: {
+  error: DecisionError;
+  docId: string;
+  reloadFailed: boolean;
+  onReload: () => void;
+}) {
+  let message: ReactNode;
+  switch (error.kind) {
+    case "stale":
+      message = error.detail || "This doc changed since you opened it. Reload to see the latest version.";
+      break;
+    case "gone":
+      message = "This change is gone.";
+      break;
+    case "signed-out":
+      message = (
+        <>
+          Your session ended. <SignInAgain next={docHref(docId)} /> to review changes.
+        </>
+      );
+      break;
+    case "failed":
+      message = `Couldn't ${error.decision} this change. Try again.`;
+      break;
+  }
+
+  return (
+    <div
+      role="alert"
+      className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface-3 px-4 py-3 text-sm text-body"
+    >
+      <p>{message}</p>
+      {error.kind === "stale" && (
+        <>
+          {reloadFailed && <p className="text-muted">Couldn&apos;t reload the doc. Try again.</p>}
+          <Button type="button" variant="secondary" onClick={onReload}>
+            Reload doc
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function isEmpty(blocks: Block[]): boolean {
   return blocks.every((block) => block.type === "text" && !block.markdown.trim());
 }
 
-function DocArticle({ doc }: { doc: Doc }) {
+/** Where a change's card goes: below this block, or at the top for null. */
+function placeOf(change: ProposedChange): string | null {
+  switch (change.change.kind) {
+    case "edit_text":
+      return change.change.anchor.block_id;
+    case "insert_block":
+      return change.change.after_block_id;
+    case "delete_block":
+      return change.change.block_id;
+  }
+}
+
+/**
+ * The doc as it reads. While Compose has pending changes, each one's card
+ * sits directly below the block it affects (DESIGN.md, Diffs); the blocks
+ * themselves still read as they are until a change is accepted.
+ */
+function DocArticle({
+  doc,
+  changes = [],
+  renderCard,
+}: {
+  doc: Doc;
+  changes?: ProposedChange[];
+  renderCard?: (change: ProposedChange, block: Block | undefined) => ReactNode;
+}) {
+  const below = new Map<string | null, ProposedChange[]>();
+  for (const change of [...changes].sort((a, b) => a.position - b.position)) {
+    const place = placeOf(change);
+    // A change for a block the doc no longer has goes at the end, to be rejected.
+    const key = place === null || doc.blocks.some((b) => b.id === place) ? place : "";
+    below.set(key, [...(below.get(key) ?? []), change]);
+  }
+  const cards = (key: string | null) =>
+    renderCard
+      ? (below.get(key) ?? []).map((change) => {
+          const place = placeOf(change);
+          return renderCard(change, doc.blocks.find((b) => b.id === place));
+        })
+      : null;
+
   return (
     <article className="flex flex-col gap-6">
       <h1 className={TITLE_CLASS}>{doc.title}</h1>
-      {isEmpty(doc.blocks) ? (
+      {cards(null)}
+      {isEmpty(doc.blocks) && changes.length === 0 ? (
         <p className="text-muted">This doc is empty.</p>
       ) : (
-        doc.blocks.map((block) => <ReadBlock key={block.id} block={block} />)
+        doc.blocks.map((block) => (
+          <Fragment key={block.id}>
+            <ReadBlock block={block} />
+            {cards(block.id)}
+          </Fragment>
+        ))
       )}
+      {cards("")}
     </article>
   );
 }
