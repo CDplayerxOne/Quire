@@ -16,7 +16,7 @@ export type ProxyDeps = {
 };
 
 // Only the Quire API. Legacy RE:ZERO routes (files, chats, messages) stay out of reach.
-const ALLOWED_ROOTS = new Set(["me", "workspaces", "docs", "stacks"]);
+const ALLOWED_ROOTS = new Set(["me", "workspaces", "docs", "stacks", "compose"]);
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const REQUEST_HEADERS = ["content-type", "accept"];
 const NO_BODY_STATUSES = new Set([204, 205, 304]);

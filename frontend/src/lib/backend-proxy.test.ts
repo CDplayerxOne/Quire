@@ -176,7 +176,7 @@ describe("proxyToBackend", () => {
     [["chats", "1"]],
     [["health"]],
     [[]],
-  ])("refuses paths outside me, workspaces, docs and stacks: %j", async (segments) => {
+  ])("refuses paths outside me, workspaces, docs, stacks and compose: %j", async (segments) => {
     const { deps, fetchMock, getToken } = setup();
     const response = await proxyToBackend(
       browserRequest(`/${segments.join("/")}`),
@@ -212,6 +212,8 @@ describe("proxyToBackend", () => {
     [["me", "x", ".."]],
     [["stacks", "..", "files"]],
     [["stacks", "s1/../../chats"]],
+    [["compose", "..", "files"]],
+    [["compose", "sessions", ".."]],
   ])("refuses dot segments and encoded slashes: %j", async (segments) => {
     const { deps, fetchMock } = setup();
     const response = await proxyToBackend(browserRequest("/docs/x"), segments, deps);
@@ -342,5 +344,25 @@ describe("proxyToBackend", () => {
     const response = await proxyToBackend(browserRequest("/me"), ["me"], deps);
 
     expect(response.status).toBe(502);
+  });
+
+  it.each([
+    ["GET", "/compose/sessions/x", ["compose", "sessions", "x"]],
+    ["POST", "/compose/changes/x/accept", ["compose", "changes", "x", "accept"]],
+  ])("forwards the compose routes (%s %s)", async (method, path, segments) => {
+    const { deps, fetchMock } = setup();
+    const response = await proxyToBackend(
+      browserRequest(path, {
+        method,
+        body: method === "POST" ? '{"revision":2}' : undefined,
+        headers: { "sec-fetch-site": "same-origin" },
+      }),
+      segments,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    expect(forwarded(fetchMock).url).toBe(`${API}${path}`);
+    expect(forwarded(fetchMock).init.method).toBe(method);
   });
 });
