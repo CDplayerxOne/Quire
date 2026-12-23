@@ -359,8 +359,9 @@ function LoadedDoc({
           aria-pressed={composing}
           aria-controls={COMPOSE_PANEL_ID}
           disabled={leavingForNewDoc}
-          // The 400px panel needs a wide screen beside the reading column.
-          className="max-lg:hidden"
+          // The 400px panel needs a wide screen beside the reading column. Once
+          // open it stays closable (and focus can return here) if the window narrows.
+          className={composing ? undefined : "max-lg:hidden"}
           onClick={toggleCompose}
         >
           Compose

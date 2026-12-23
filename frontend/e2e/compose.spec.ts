@@ -74,7 +74,7 @@ function sse(event: string, data: unknown) {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-async function mockApi(page: Page) {
+async function mockApi(page: Page, result: unknown = RESULT) {
   const composeBodies: unknown[] = [];
   await page.route("**/api/backend/workspaces", (route) =>
     route.fulfill({ json: [{ id: 1, public_id: "w1", user_id: 1, name: "Preview workspace" }] }),
@@ -98,7 +98,7 @@ async function mockApi(page: Page) {
         sse("progress", { step: "thinking" }) +
         sse("progress", { step: "writing", changes: 0 }) +
         sse("progress", { step: "writing", changes: 2 }) +
-        sse("done", RESULT),
+        sse("done", result),
     });
   });
   return composeBodies;
@@ -168,6 +168,33 @@ test.describe("Compose", () => {
     expect(overflow).toBe(0);
     // The send button stays on screen at the bottom of the panel.
     await expect(page.getByRole("button", { name: "Send" })).toBeInViewport();
+  });
+
+  test("wraps long model text inside the panel", async ({ page }) => {
+    const long = `See https://example.com/${"a-very-long-unbroken-path-".repeat(8)}end`;
+    await mockApi(page, {
+      ...RESULT,
+      message: long,
+      changes: [{ ...RESULT.changes[0], summary: long }],
+    });
+    await page.goto("/dev/doc");
+    await page.getByRole("button", { name: "Compose", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "Compose" });
+    const prompt = panel.getByRole("textbox", { name: "Message Compose" });
+    await prompt.fill(long);
+    await page.keyboard.press("Control+Enter");
+    await expect(panel.getByRole("list", { name: "Proposed changes" })).toBeVisible();
+
+    // Nothing in the panel scrolls sideways, however long a word is.
+    const sideways = await panel.evaluate((aside) =>
+      [aside, ...aside.querySelectorAll("*")].some(
+        (el) =>
+          el.scrollWidth > el.clientWidth + 1 &&
+          ["auto", "scroll"].includes(getComputedStyle(el).overflowX),
+      ),
+    );
+    expect(sideways).toBe(false);
+    expect((await panel.boundingBox())?.width).toBe(400);
   });
 
   test("hides Compose below 1024px", async ({ page }) => {

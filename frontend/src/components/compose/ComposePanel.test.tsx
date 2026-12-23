@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -48,7 +48,7 @@ function serveStream(body: string | (() => Response) = composeEvents()) {
   return sent;
 }
 
-/** A stream the test feeds by hand. */
+/** A stream the test feeds by hand; `sent` records each request. */
 function manualStream() {
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -57,13 +57,15 @@ function manualStream() {
       controller = c;
     },
   });
+  const sent: Sent[] = [];
   server.use(
-    http.post(
-      STREAM,
-      () => new HttpResponse(stream, { headers: { "content-type": "text/event-stream" } }),
-    ),
+    http.post(STREAM, async ({ request }) => {
+      sent.push((await request.json()) as Sent);
+      return new HttpResponse(stream, { headers: { "content-type": "text/event-stream" } });
+    }),
   );
   return {
+    sent,
     send: (text: string) => act(() => controller.enqueue(encoder.encode(text))),
     end: () => act(() => controller.close()),
   };
@@ -384,6 +386,36 @@ describe("ComposePanel", () => {
     stream.send(sseEvent("done", COMPOSE_RESULT));
     stream.end();
     await screen.findByRole("list", { name: "Proposed changes" });
+    expect(stream.sent).toHaveLength(1);
+  });
+
+  it("keeps what was typed while Compose was working", async () => {
+    serveSources();
+    const stream = manualStream();
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(prompt(), "Hi");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(stream.sent).toHaveLength(1));
+
+    await user.type(prompt(), " and then");
+    stream.send(sseEvent("done", COMPOSE_RESULT));
+    stream.end();
+    await screen.findByRole("list", { name: "Proposed changes" });
+    // Only the sent text is cleared; the next prompt being written stays.
+    expect(prompt()).toHaveValue("Hi and then");
+  });
+
+  it("doesn't close on Escape while an input method is composing", () => {
+    serveSources();
+    const onClose = vi.fn();
+    renderPanel(onClose);
+
+    // Escape there cancels the composition, not the panel (and its prompt).
+    fireEvent.keyDown(prompt(), { key: "Escape", isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(prompt(), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("closes from its close button and from Escape", async () => {
