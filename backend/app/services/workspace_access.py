@@ -92,10 +92,11 @@ def owned_proposed_change(
     )
     if for_update:
         # Lock the doc before the change. Deleting a doc locks it and then its
-        # changes (the cascade), and `propose` takes FOR SHARE on the doc first,
-        # so the other order could deadlock with them. NO KEY UPDATE is what
-        # accepting's UPDATE of the doc takes anyway, and it doesn't block
-        # other rows' foreign-key checks on the doc.
+        # changes (the cascade), so the other order could deadlock with a
+        # delete; `propose` also locks the doc first (FOR SHARE). NO KEY UPDATE
+        # is what accepting's UPDATE of the doc takes anyway: a share lock here
+        # would have to be upgraded, and two accepts on one doc would deadlock.
+        # It doesn't block other rows' foreign-key checks on the doc.
         doc_id = session.exec(
             select(ProposedChange.doc_id)
             .join(Doc, Doc.id == ProposedChange.doc_id)  # type: ignore[arg-type]
