@@ -139,7 +139,10 @@ export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
         {compose.error !== null && <ComposeError error={compose.error} docId={doc.id} />}
       </div>
 
-      <form onSubmit={onSubmit} className="flex flex-col gap-2 border-t border-line-subtle px-[18px] pt-3.5 pb-[18px]">
+      <form
+        onSubmit={onSubmit}
+        className="flex flex-col gap-2 border-t border-line-subtle px-[18px] pt-3.5 pb-[18px]"
+      >
         <label htmlFor={`${hintId}-prompt`} className="sr-only">
           Message Compose
         </label>

@@ -40,7 +40,7 @@ describe("createSseParser", () => {
   });
 
   it("handles a field split across chunks", () => {
-    expect(parse("ev", "ent: do", "ne\nda", "ta: {\"a\"", ":1}\n", "\n")).toEqual([
+    expect(parse("ev", "ent: do", "ne\nda", 'ta: {"a"', ":1}\n", "\n")).toEqual([
       { event: "done", data: '{"a":1}' },
     ]);
   });

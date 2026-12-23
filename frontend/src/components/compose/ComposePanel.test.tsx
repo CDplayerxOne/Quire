@@ -92,7 +92,10 @@ describe("ComposePanel", () => {
     expect(within(panel).getByRole("heading", { name: "Compose" })).toBeInTheDocument();
     expect(within(panel).getByText("Open doc: Virtual memory")).toBeInTheDocument();
     expect(within(panel).getByText("Stacks: no sources")).toBeInTheDocument();
-    expect(prompt()).toHaveAttribute("placeholder", "Ask Compose to write or restructure this doc.");
+    expect(prompt()).toHaveAttribute(
+      "placeholder",
+      "Ask Compose to write or restructure this doc.",
+    );
     expect(
       screen.getByText(
         "This session ends when you close it. Accepted changes save this prompt in version history.",
@@ -230,8 +233,10 @@ describe("ComposePanel", () => {
 
   it("keeps the prompt when sending fails", async () => {
     serveSources();
-    serveStream(sseEvent("progress", { step: "reading" }) +
-      sseEvent("error", { detail: "Claude is busy right now. Try again in a minute." }));
+    serveStream(
+      sseEvent("progress", { step: "reading" }) +
+        sseEvent("error", { detail: "Claude is busy right now. Try again in a minute." }),
+    );
     const user = userEvent.setup();
     renderPanel();
     await user.type(prompt(), "Add a summary");

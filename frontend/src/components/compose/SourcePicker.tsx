@@ -20,7 +20,7 @@ export interface SourcePickerProps {
 }
 
 /**
- * The Stacks sources Compose may read for the next prompt (SPEC §3: it uses
+ * Which Stacks sources Compose may read for the next prompt (SPEC §3: it uses
  * only the sources picked here). Each source is a toggle chip (DESIGN.md,
  * Compose panel).
  */

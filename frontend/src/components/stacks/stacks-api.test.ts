@@ -72,7 +72,7 @@ describe("stacks-api", () => {
     await expect(getSource("s1")).rejects.toBeInstanceOf(ApiError);
   });
 
-  it("lists a workspace's sources under the Stacks list's own query key", async () => {
+  it("lists a workspace's sources under StacksHome's own query key", async () => {
     const summary = { id: "s1", title: "Notes", kind: "text", chunk_count: 1 };
     let url = "";
     server.use(

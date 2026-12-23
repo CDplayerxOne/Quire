@@ -92,9 +92,7 @@ export interface ComposeRequest {
 
 /** How far a run has got, from the stream's `progress` events. */
 export type ComposeProgress =
-  | { step: "reading" }
-  | { step: "thinking" }
-  | { step: "writing"; changes: number };
+  { step: "reading" } | { step: "thinking" } | { step: "writing"; changes: number };
 
 const segment = encodeURIComponent;
 
