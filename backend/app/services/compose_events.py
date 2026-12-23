@@ -70,7 +70,9 @@ def _work(make_client: ClaudeClientFactory, prepared: compose.Prepared, out: que
         reply = compose.call(make_client, prepared, on_progress)
         with Session(engine) as session:
             result = compose.store(session, prepared, reply)
-        out.put(("done", result))
+        # Serialized here, inside the try, so the stream still ends with one
+        # `done` or `error` if the result somehow can't be.
+        out.put(("done", result.model_dump_json()))
     except ClaudeError as error:
         out.put(("error", error.message))
     except DocNotFoundError:
@@ -102,7 +104,7 @@ def events(make_client: ClaudeClientFactory, prepared: compose.Prepared) -> Iter
                 step, changes = value
                 yield _progress(step, changes if step == "writing" else None)
         elif kind == "done":
-            yield sse(value.model_dump_json(), "done")
+            yield sse(value, "done")
             return
         else:
             yield sse(json.dumps({"detail": value}), "error")
