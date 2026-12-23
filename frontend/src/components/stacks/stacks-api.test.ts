@@ -8,9 +8,11 @@ import {
   getSource,
   indexSource,
   kindLabel,
+  listSources,
   removeSource,
   sourceHref,
   sourceKey,
+  sourcesKey,
   type SourceRead,
 } from "./stacks-api";
 
@@ -68,5 +70,20 @@ describe("stacks-api", () => {
     server.use(http.get("*/api/backend/stacks/s1", () => HttpResponse.json({}, { status: 404 })));
     await expect(getSource("s1")).rejects.toMatchObject({ status: 404 });
     await expect(getSource("s1")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("lists a workspace's sources under the Stacks list's own query key", async () => {
+    const summary = { id: "s1", title: "Notes", kind: "text", chunk_count: 1 };
+    let url = "";
+    server.use(
+      http.get("*/api/backend/workspaces/:id/stacks", ({ request }) => {
+        url = request.url;
+        return HttpResponse.json([summary]);
+      }),
+    );
+    await expect(listSources("w/1")).resolves.toEqual([summary]);
+    expect(url).toContain("/workspaces/w%2F1/stacks");
+    // StacksHome caches the same list under this key, so the two share it.
+    expect(sourcesKey("w1")).toEqual(["stacks", "w1"]);
   });
 });

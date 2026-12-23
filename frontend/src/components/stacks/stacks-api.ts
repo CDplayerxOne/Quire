@@ -51,3 +51,18 @@ export function removeSource(sourceId: string): Promise<void> {
 export function indexSource(sourceId: string): Promise<SourceRead> {
   return apiFetch<SourceRead>(`/stacks/${segment(sourceId)}/index`, { method: "POST" });
 }
+
+/** A source in a workspace's list, without its text (StacksSourceSummary). */
+export interface SourceSummary {
+  id: string;
+  title: string;
+  kind: string;
+  chunk_count: number;
+}
+
+/** The workspace's Stacks list: the same key StacksHome uses, so both share one cache. */
+export const sourcesKey = (workspaceId: string) => ["stacks", workspaceId] as const;
+
+export function listSources(workspaceId: string, signal?: AbortSignal): Promise<SourceSummary[]> {
+  return apiFetch<SourceSummary[]>(`/workspaces/${segment(workspaceId)}/stacks`, { signal });
+}
