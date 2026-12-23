@@ -44,8 +44,10 @@ export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
 
   async function send() {
     if (!canSend) return;
-    const ok = await compose.run(prompt, picked);
-    if (ok) setPrompt("");
+    const sent = prompt;
+    const ok = await compose.run(sent, picked);
+    // Clear only what was sent: text typed while Compose worked stays.
+    if (ok) setPrompt((now) => (now === sent ? "" : now));
   }
 
   // A source removed elsewhere fails the prompt: refresh the list and drop
@@ -80,7 +82,8 @@ export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
       id={COMPOSE_PANEL_ID}
       aria-label="Compose"
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        // Escape while an input method composes cancels the composition only.
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
           event.preventDefault();
           onClose();
         }
@@ -153,7 +156,11 @@ export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            if (
+              event.key === "Enter" &&
+              (event.ctrlKey || event.metaKey) &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               void send();
             }
