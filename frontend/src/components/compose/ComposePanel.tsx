@@ -103,10 +103,10 @@ export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
       </div>
 
       <div className="flex flex-wrap gap-1.5 border-b border-line-subtle px-[18px] py-3 text-xs text-body">
-        <span className="max-w-full truncate rounded-md bg-surface-4 px-2 py-1">
+        <span className="max-w-full truncate rounded-[10px] bg-surface-4 px-2 py-1">
           Open doc: {doc.title}
         </span>
-        <span className="rounded-md bg-surface-4 px-2 py-1">{stacksChip(picked.length)}</span>
+        <span className="rounded-[10px] bg-surface-4 px-2 py-1">{stacksChip(picked.length)}</span>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-[18px] text-sm leading-[1.55]">
