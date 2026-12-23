@@ -201,7 +201,7 @@ function progressText(progress: ComposeProgress): string {
 
 function PromptBubble({ children }: { children: ReactNode }) {
   return (
-    <p className="max-w-[85%] self-end rounded-xl bg-surface-4 px-3.5 py-2.5 whitespace-pre-wrap text-fg">
+    <p className="max-w-[85%] self-end rounded-xl bg-surface-4 px-3.5 py-2.5 whitespace-pre-wrap text-fg [overflow-wrap:anywhere]">
       {children}
     </p>
   );
@@ -226,7 +226,7 @@ function Turn({
       <PromptBubble>{prompt}</PromptBubble>
       <div className="flex flex-col gap-2.5 text-body">
         {/* Model text: shown as text, never as HTML. */}
-        <div className="whitespace-pre-wrap">{message}</div>
+        <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message}</div>
         {changes.length === 0 ? (
           <p className="text-[13px] text-muted">No changes proposed.</p>
         ) : (
@@ -240,7 +240,7 @@ function Turn({
                   key={change.id}
                   className="rounded-[10px] border border-line-strong px-3 py-2.5 text-[13px]"
                 >
-                  <div className="font-semibold text-fg">
+                  <div className="font-semibold text-fg [overflow-wrap:anywhere]">
                     {change.position + 1}. {change.summary}
                   </div>
                   <div className="text-muted">{sentenceCase(changeKindLabel(change.kind))}</div>
