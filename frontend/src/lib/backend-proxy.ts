@@ -76,9 +76,14 @@ function isSafeSegment(segment: string): boolean {
   return segment !== "" && segment !== "." && segment !== ".." && !/[/\\]/.test(segment);
 }
 
-/** Exactly `docs/<id>/compose/stream`, the one route that streams for minutes. */
-function isComposeStream(segments: string[]): boolean {
+/**
+ * Exactly `POST docs/<id>/compose/stream`, the one route that streams for
+ * minutes. The backend serves no other method there, so nothing else needs
+ * the long limit.
+ */
+function isComposeStream(method: string, segments: string[]): boolean {
   return (
+    method === "POST" &&
     segments.length === 4 &&
     segments[0] === "docs" &&
     segments[2] === "compose" &&
@@ -135,10 +140,13 @@ function passThrough(source: ReadableStream<Uint8Array>, lifetime: Lifetime) {
           controller.error(error);
         }
       },
-      cancel(reason) {
+      async cancel(reason) {
         lifetime.release();
+        // Cancel the read before aborting: fetch errors its body on abort, and
+        // cancelling an errored body would reject the browser side's cancel.
+        const cancelled = reader.cancel(reason).catch(() => undefined);
         lifetime.abort();
-        return reader.cancel(reason);
+        await cancelled;
       },
     },
     { highWaterMark: 0 },
@@ -186,7 +194,7 @@ export async function proxyToBackend(
 
   const lifetime = upstreamLifetime(
     request,
-    isComposeStream(segments) ? STREAM_TIMEOUT_MS : TIMEOUT_MS,
+    isComposeStream(method, segments) ? STREAM_TIMEOUT_MS : TIMEOUT_MS,
   );
 
   let upstream: Response;
