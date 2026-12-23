@@ -39,6 +39,13 @@ describe("createSseParser", () => {
     ]);
   });
 
+  it("keeps a CR and LF split by an empty chunk as one line end", () => {
+    // A chunk can decode to "" (only the first bytes of a multi-byte character).
+    expect(parse("data: x\r", "", "\ndata: y\r", "", "\n\r\n")).toEqual([
+      { event: "message", data: "x\ny" },
+    ]);
+  });
+
   it("handles a field split across chunks", () => {
     expect(parse("ev", "ent: do", "ne\nda", 'ta: {"a"', ":1}\n", "\n")).toEqual([
       { event: "done", data: '{"a":1}' },

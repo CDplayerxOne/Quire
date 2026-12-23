@@ -47,6 +47,8 @@ export function createSseParser(onEvent: (event: SseEvent) => void): SseParser {
 
   return {
     push(chunk) {
+      // An empty chunk changes nothing, and mustn't forget a CR left waiting.
+      if (chunk === "") return;
       if (skipLeadingLf && chunk.startsWith("\n")) chunk = chunk.slice(1);
       skipLeadingLf = false;
       const text = partial + chunk;
