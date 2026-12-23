@@ -91,8 +91,26 @@ def owned_proposed_change(
         .where(ProposedChange.public_id == change_id, Workspace.user_id == user_id)
     )
     if for_update:
-        # Only the change: deciding it twice at once must wait, but readers of
-        # the doc mustn't. The doc's revision check guards the doc itself.
+        # Lock the doc before the change. Deleting a doc locks it and then its
+        # changes (the cascade), and `propose` takes FOR SHARE on the doc first,
+        # so the other order could deadlock with them. NO KEY UPDATE is what
+        # accepting's UPDATE of the doc takes anyway, and it doesn't block
+        # other rows' foreign-key checks on the doc.
+        doc_id = session.exec(
+            select(ProposedChange.doc_id)
+            .join(Doc, Doc.id == ProposedChange.doc_id)  # type: ignore[arg-type]
+            .join(Workspace, Workspace.id == Doc.workspace_id)  # type: ignore[arg-type]
+            .where(ProposedChange.public_id == change_id, Workspace.user_id == user_id)
+        ).first()
+        if doc_id is None or (
+            session.exec(
+                select(Doc.id).where(Doc.id == doc_id).with_for_update(key_share=True)
+            ).first()
+            is None
+        ):
+            raise ProposedChangeNotFoundError
+        # Then only the change: deciding it twice at once must wait, but plain
+        # reads of the doc mustn't. If the doc was deleted meanwhile, it's gone.
         statement = statement.with_for_update(of=ProposedChange)
     row = session.exec(statement).first()
     if row is None:
