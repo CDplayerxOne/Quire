@@ -78,6 +78,8 @@ Only the statuses listed here have a light colour. Contrast is against `--q-grou
 | Meaning | Text | Surface | Line | Status |
 |---|---|---|---|---|
 | Destructive action | `#B42318` | none | `#F2CFCF` | proposed (6.57:1; 6.03:1 on surface-3) |
+| Inserted (diff) | `#0A6B3B` | `#E8F6EE` | `#9BD3B0` | proposed (6.61:1; 5.93:1 on its surface; 6.06:1 on surface-3) |
+| Deleted (diff) | `#B42318` | `#FDECEC` | `#D97B73` (strike-through) | proposed (6.57:1; 5.76:1 on its surface; 6.03:1 on surface-3) |
 
 ## Accent
 
