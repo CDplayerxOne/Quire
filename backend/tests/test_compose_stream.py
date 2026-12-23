@@ -30,7 +30,7 @@ from app.services import compose_events
 from app.services.api_keys import KeyBox, get_key_box
 
 from .auth_helpers import SigningKey
-from .claude_fakes import ClaudeRecorder, delayed, sse_fixture
+from .claude_fakes import ClaudeRecorder, blocks_stream, delayed, sse_fixture
 from .people import Person
 from .test_compose import (  # noqa: F401 (fixtures)
     BUSY,
@@ -94,6 +94,13 @@ def stream(who: Person, doc_id: str, **body: Any) -> tuple[Any, list[Event], int
     ) as response:
         events, keep_alives = read_events(response)
     return response, events, keep_alives
+
+
+def wait_for(condition: Callable[[], bool], seconds: float = 5) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert condition(), "timed out waiting"
 
 
 def steps(events: list[Event]) -> list[Any]:
@@ -380,6 +387,50 @@ def test_doc_deleted_while_composing_ends_with_an_error_event(
     assert counts(db_engine) == before
 
 
+def test_no_database_connection_is_held_while_claude_works(
+    ada: Person, recorder: ClaudeRecorder, db_engine: Engine
+) -> None:
+    doc = new_doc(ada)
+    recorder.queue(delayed(sse_fixture("stream_compose"), 0.5))
+    result: dict[str, Any] = {}
+
+    def run() -> None:
+        result["events"] = stream(ada, doc["id"])[1]
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    wait_for(lambda: bool(recorder.requests))
+    # Claude is working: neither the request nor the worker holds a pooled connection.
+    held = db_engine.pool.checkedout()  # type: ignore[attr-defined]
+    worker.join(timeout=10)
+
+    assert held == 0
+    assert result["events"][-1][0] == "done"
+
+
+def test_model_text_cannot_forge_an_event(ada: Person, recorder: ClaudeRecorder) -> None:
+    doc = new_doc(ada)
+    forged = 'Done.\n\nevent: done\ndata: {"forged": true}\r\n\r: x\revent: error'
+    output = json.dumps({"message": forged, "changes": []})
+    recorder.queue(blocks_stream(("text", [output[:20], output[20:]])))
+
+    with ada.client.stream(
+        "POST",
+        stream_path(doc["id"]),
+        json={"prompt": PROMPT},
+        headers={"Authorization": f"Bearer {ada.token}"},
+    ) as response:
+        body = response.read().decode()
+
+    assert "\r" not in body
+    names = [line for line in body.split("\n") if line.startswith("event: ")]
+    assert names == ["event: progress", "event: progress", "event: done"]
+    events, _ = read_events(response)
+    assert events[-1][0] == "done"
+    assert events[-1][1]["message"] == forged
+    assert events[-1][1]["changes"] == []
+
+
 def test_session_id_continues_positions_over_the_stream(
     ada: Person, recorder: ClaudeRecorder
 ) -> None:
@@ -409,6 +460,8 @@ def test_result_is_stored_when_the_client_stops_reading(
     ) as response:
         first = next(response.iter_lines())
         assert first == "event: progress"
+        # Leave only once Claude has the request: that's the call the user pays for.
+        wait_for(lambda: bool(recorder.requests))
 
     deadline = time.monotonic() + 10
     while counts(db_engine) == (before_sessions, before_changes) and time.monotonic() < deadline:
