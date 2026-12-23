@@ -21,6 +21,9 @@ const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const REQUEST_HEADERS = ["content-type", "accept"];
 const NO_BODY_STATUSES = new Set([204, 205, 304]);
 const TIMEOUT_MS = 30_000;
+// Compose's stream can run for minutes while Claude writes; it sends progress
+// and keep-alives meanwhile. Only that one path gets the long limit.
+const STREAM_TIMEOUT_MS = 15 * 60_000;
 
 const SIGNED_OUT = "Your session ended. Sign in again.";
 const UNREACHABLE = "Couldn't reach Quire's server. Try again.";
@@ -33,6 +36,14 @@ const INERT_HEADERS = {
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
   "x-content-type-options": "nosniff",
   "cache-control": "no-store",
+};
+
+// Sent with an event stream so nothing between here and the browser holds it
+// back: no-transform stops Next's compression from buffering it, and
+// X-Accel-Buffering stops nginx-style proxies from doing the same.
+const EVENT_STREAM_HEADERS = {
+  "cache-control": "no-store, no-transform",
+  "x-accel-buffering": "no",
 };
 
 function detail(status: number, message: string): Response {
@@ -63,6 +74,75 @@ function isCrossSite(request: Request): boolean {
 /** Next.js hands over decoded segments, so a `%2F` arrives here as `/`. */
 function isSafeSegment(segment: string): boolean {
   return segment !== "" && segment !== "." && segment !== ".." && !/[/\\]/.test(segment);
+}
+
+/** Exactly `docs/<id>/compose/stream`, the one route that streams for minutes. */
+function isComposeStream(segments: string[]): boolean {
+  return (
+    segments.length === 4 &&
+    segments[0] === "docs" &&
+    segments[2] === "compose" &&
+    segments[3] === "stream"
+  );
+}
+
+/**
+ * The forwarded request's lifetime: it's aborted when the time limit runs out
+ * (which covers reading the body too) or when the browser goes away, so the
+ * backend isn't left writing to nobody. `release` stops both once the answer
+ * has been passed on in full.
+ */
+function upstreamLifetime(request: Request, limitMs: number) {
+  const controller = new AbortController();
+  // setTimeout rather than AbortSignal.timeout, so it can be cleared.
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("The backend took too long.", "TimeoutError")),
+    limitMs,
+  );
+  const onLeave = () => controller.abort(request.signal.reason);
+  request.signal.addEventListener("abort", onLeave, { once: true });
+  if (request.signal.aborted) onLeave();
+
+  const release = () => {
+    clearTimeout(timer);
+    request.signal.removeEventListener("abort", onLeave);
+  };
+  return { signal: controller.signal, release, abort: () => controller.abort() };
+}
+
+type Lifetime = ReturnType<typeof upstreamLifetime>;
+
+/**
+ * Hands the backend's chunks on one at a time, as the browser reads them
+ * (nothing is buffered). When the body ends or fails, the time limit is
+ * cleared; when the browser stops reading, the backend request is stopped.
+ */
+function passThrough(source: ReadableStream<Uint8Array>, lifetime: Lifetime) {
+  const reader = source.getReader();
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            lifetime.release();
+            controller.close();
+          } else {
+            controller.enqueue(value);
+          }
+        } catch (error) {
+          lifetime.release();
+          controller.error(error);
+        }
+      },
+      cancel(reason) {
+        lifetime.release();
+        lifetime.abort();
+        return reader.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }
 
 function targetUrl(request: Request, segments: string[], baseUrl: string): URL | null {
@@ -104,6 +184,11 @@ export async function proxyToBackend(
     if (bytes.byteLength > 0) body = bytes;
   }
 
+  const lifetime = upstreamLifetime(
+    request,
+    isComposeStream(segments) ? STREAM_TIMEOUT_MS : TIMEOUT_MS,
+  );
+
   let upstream: Response;
   try {
     upstream = await deps.fetch(target, {
@@ -113,9 +198,10 @@ export async function proxyToBackend(
       cache: "no-store",
       // A redirect would send the token wherever the backend pointed: refuse it.
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: lifetime.signal,
     });
   } catch {
+    lifetime.release();
     return detail(502, UNREACHABLE);
   }
 
@@ -124,8 +210,17 @@ export async function proxyToBackend(
   const responseHeaders = new Headers(INERT_HEADERS);
   const contentType = upstream.headers.get("content-type");
   if (contentType) responseHeaders.set("content-type", contentType);
-  return new Response(NO_BODY_STATUSES.has(upstream.status) ? null : upstream.body, {
-    status: upstream.status,
-    headers: responseHeaders,
-  });
+  if (contentType?.toLowerCase().startsWith("text/event-stream")) {
+    for (const [name, value] of Object.entries(EVENT_STREAM_HEADERS)) {
+      responseHeaders.set(name, value);
+    }
+  }
+
+  if (NO_BODY_STATUSES.has(upstream.status) || !upstream.body) {
+    lifetime.release();
+    return new Response(null, { status: upstream.status, headers: responseHeaders });
+  }
+
+  const passed = passThrough(upstream.body, lifetime);
+  return new Response(passed, { status: upstream.status, headers: responseHeaders });
 }

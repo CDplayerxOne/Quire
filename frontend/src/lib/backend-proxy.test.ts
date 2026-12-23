@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { proxyToBackend, type ProxyDeps } from "./backend-proxy";
 
@@ -15,6 +15,43 @@ function setup(overrides: Partial<ProxyDeps> = {}) {
 
 function browserRequest(path: string, init: RequestInit = {}) {
   return new Request(`http://localhost:3000/api/backend${path}`, init);
+}
+
+/** A backend that never answers until the forwarded request is aborted. */
+function hangingFetch() {
+  return vi.fn<typeof fetch>(
+    (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      }),
+  );
+}
+
+/**
+ * Waits for the proxy to call the backend without moving the clock (vi.waitFor
+ * advances fake timers, which would eat into the limits under test).
+ */
+async function untilForwarded(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) {
+  for (let i = 0; i < 100 && fetchMock.mock.calls.length === 0; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  expect(fetchMock).toHaveBeenCalledOnce();
+}
+
+/** A body the test feeds by hand, so it can check what arrives before the next chunk. */
+function manualStream() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  const encoder = new TextEncoder();
+  return {
+    body,
+    send: (text: string) => controller.enqueue(encoder.encode(text)),
+    end: () => controller.close(),
+  };
 }
 
 function forwarded(fetchMock: ReturnType<typeof setup>["fetchMock"], call = 0) {
@@ -364,5 +401,242 @@ describe("proxyToBackend", () => {
     expect(response.status).toBe(200);
     expect(forwarded(fetchMock).url).toBe(`${API}${path}`);
     expect(forwarded(fetchMock).init.method).toBe(method);
+  });
+
+  describe("the Compose stream", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("gives the Compose stream its own time limit", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const fetchMock = hangingFetch();
+      const { deps } = setup({ fetch: fetchMock });
+      const pending = proxyToBackend(
+        browserRequest("/docs/d1/compose/stream", { method: "POST", body: "{}" }),
+        ["docs", "d1", "compose", "stream"],
+        deps,
+      );
+      await untilForwarded(fetchMock);
+      const signal = forwarded(fetchMock).init.signal!;
+
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(signal.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(15 * 60_000 - 31_000);
+      expect(signal.aborted).toBe(true);
+      expect((await pending).status).toBe(502);
+    });
+
+    it.each([
+      ["/docs/d1/compose", ["docs", "d1", "compose"], "POST"],
+      ["/me", ["me"], "GET"],
+    ])("keeps 30 seconds for %s", async (path, segments, method) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const fetchMock = hangingFetch();
+      const { deps } = setup({ fetch: fetchMock });
+      const pending = proxyToBackend(
+        browserRequest(path, { method, body: method === "POST" ? "{}" : undefined }),
+        segments,
+        deps,
+      );
+      await untilForwarded(fetchMock);
+      const signal = forwarded(fetchMock).init.signal!;
+
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+      expect((await pending).status).toBe(502);
+    });
+
+    it.each([
+      [["docs", "d1", "compose", "stream", "x"]],
+      [["docs", "compose", "stream"]],
+      [["workspaces", "d1", "compose", "stream"]],
+      [["compose", "d1", "compose", "stream"]],
+    ])("doesn't give the long limit to look-alike paths: %j", async (segments) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const fetchMock = hangingFetch();
+      const { deps } = setup({ fetch: fetchMock });
+      const pending = proxyToBackend(
+        browserRequest(`/${segments.join("/")}`, { method: "POST", body: "{}" }),
+        segments,
+        deps,
+      );
+      await untilForwarded(fetchMock);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(forwarded(fetchMock).init.signal!.aborted).toBe(true);
+      await pending;
+    });
+
+    it("stops the backend request when the browser leaves", async () => {
+      const fetchMock = hangingFetch();
+      const { deps } = setup({ fetch: fetchMock });
+      const browser = new AbortController();
+      const pending = proxyToBackend(
+        browserRequest("/docs/d1/compose/stream", {
+          method: "POST",
+          body: "{}",
+          signal: browser.signal,
+        }),
+        ["docs", "d1", "compose", "stream"],
+        deps,
+      );
+      await untilForwarded(fetchMock);
+      const signal = forwarded(fetchMock).init.signal!;
+      expect(signal.aborted).toBe(false);
+
+      browser.abort();
+      expect(signal.aborted).toBe(true);
+      expect((await pending).status).toBe(502);
+    });
+
+    it("stops the backend request when the browser leaves mid-stream", async () => {
+      const upstream = manualStream();
+      const fetchMock = vi.fn<typeof fetch>(
+        async () => new Response(upstream.body, { headers: { "content-type": "text/event-stream" } }),
+      );
+      const { deps } = setup({ fetch: fetchMock });
+      const response = await proxyToBackend(
+        browserRequest("/docs/d1/compose/stream", { method: "POST", body: "{}" }),
+        ["docs", "d1", "compose", "stream"],
+        deps,
+      );
+      const reader = response.body!.getReader();
+      upstream.send(": keep-alive\n\n");
+      await reader.read();
+
+      await reader.cancel();
+      expect(forwarded(fetchMock).init.signal!.aborted).toBe(true);
+    });
+
+    it("passes an event stream through as it arrives", async () => {
+      const upstream = manualStream();
+      const { deps } = setup({
+        fetch: vi.fn<typeof fetch>(
+          async () =>
+            new Response(upstream.body, {
+              headers: {
+                "content-type": "text/event-stream; charset=utf-8",
+                "cache-control": "public, max-age=60",
+                "x-internal": "secret",
+              },
+            }),
+        ),
+      });
+      const response = await proxyToBackend(
+        browserRequest("/docs/d1/compose/stream", { method: "POST", body: "{}" }),
+        ["docs", "d1", "compose", "stream"],
+        deps,
+      );
+
+      expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+      expect(response.headers.get("cache-control")).toBe("no-store, no-transform");
+      expect(response.headers.get("x-accel-buffering")).toBe("no");
+      expect(response.headers.get("content-security-policy")).toContain("sandbox");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("x-internal")).toBeNull();
+
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      upstream.send('event: progress\ndata: {"step":"reading"}\n\n');
+      const first = await reader.read();
+      expect(decoder.decode(first.value)).toBe('event: progress\ndata: {"step":"reading"}\n\n');
+
+      upstream.send('event: done\ndata: {}\n\n');
+      upstream.end();
+      const second = await reader.read();
+      expect(decoder.decode(second.value)).toBe('event: done\ndata: {}\n\n');
+      expect((await reader.read()).done).toBe(true);
+    });
+
+    it("doesn't add the stream headers to other answers", async () => {
+      const { deps } = setup();
+      const response = await proxyToBackend(browserRequest("/me"), ["me"], deps);
+
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-accel-buffering")).toBeNull();
+    });
+
+    it("clears the stream timer when the body ends", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const fetchMock = vi.fn<typeof fetch>(
+        async () =>
+          new Response('event: done\ndata: {}\n\n', {
+            headers: { "content-type": "text/event-stream" },
+          }),
+      );
+      const { deps } = setup({ fetch: fetchMock });
+      const response = await proxyToBackend(
+        browserRequest("/docs/d1/compose/stream", { method: "POST", body: "{}" }),
+        ["docs", "d1", "compose", "stream"],
+        deps,
+      );
+      expect(await response.text()).toBe('event: done\ndata: {}\n\n');
+
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(16 * 60_000);
+      expect(forwarded(fetchMock).init.signal!.aborted).toBe(false);
+    });
+
+    it("ends the browser's stream and clears the timer when the backend's body fails", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.error(new TypeError("terminated"));
+        },
+      });
+      const { deps } = setup({
+        fetch: vi.fn<typeof fetch>(
+          async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+        ),
+      });
+      const response = await proxyToBackend(
+        browserRequest("/docs/d1/compose/stream", { method: "POST", body: "{}" }),
+        ["docs", "d1", "compose", "stream"],
+        deps,
+      );
+
+      await expect(response.text()).rejects.toThrow();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("cuts a stream that outlasts its limit", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      });
+      const { deps } = setup({ fetch: fetchMock });
+      const response = await proxyToBackend(
+        browserRequest("/docs/d1/compose/stream", { method: "POST", body: "{}" }),
+        ["docs", "d1", "compose", "stream"],
+        deps,
+      );
+      const cut = expect(response.text()).rejects.toThrow("took too long");
+
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+      await cut;
+    });
+
+    it("clears the timer when there's no body to pass on", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { deps } = setup({
+        fetch: vi.fn<typeof fetch>(async () => new Response(null, { status: 204 })),
+      });
+      await proxyToBackend(
+        browserRequest("/docs/abc", { method: "DELETE" }),
+        ["docs", "abc"],
+        deps,
+      );
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });
