@@ -56,9 +56,11 @@ Browser code calls the API through Next.js, never FastAPI directly. `apiFetch` i
 
 - answers 401 `{"detail": "Your session ended. Sign in again."}` without calling the backend when nobody is signed in;
 - refuses with 403 a POST, PUT, PATCH or DELETE that a browser sent from another site (`Sec-Fetch-Site` other than `same-origin`, or an `Origin` that isn't this host), so another site can't write as the user;
-- forwards only paths under `me`, `workspaces` and `docs` (anything else, including the legacy `files`, `chats` and `messages`, is a 404), refusing empty, `.` and `..` segments and encoded slashes;
+- forwards only paths under `me`, `workspaces`, `docs`, `stacks` and `compose` (anything else, including the legacy `files`, `chats` and `messages`, is a 404), refusing empty, `.` and `..` segments and encoded slashes;
 - gets a fresh API token with `getApiToken()` for every request and sends it to `API_URL` as `Authorization: Bearer <token>`, with the method, query string, body, `content-type` and `accept`, and nothing else from the browser (no cookies);
-- passes back the status, the body and the content type only (no `Set-Cookie`), or 502 `{"detail": "Couldn't reach Quire's server. Try again."}` when the backend can't be reached within 30 seconds or answers with a redirect;
+- passes back the status, the body and the content type only (no `Set-Cookie`), or 502 `{"detail": "Couldn't reach Quire's server. Try again."}` when the backend can't be reached in time or answers with a redirect;
+- gives each request 30 seconds, reading the body included, except Compose's stream (exactly `docs/<id>/compose/stream`), which gets 15 minutes; a request still running at its limit is stopped, and so is one whose browser goes away (closed tab, cancelled read), so the backend isn't left writing to nobody;
+- passes a `text/event-stream` answer through chunk by chunk as the browser reads it, marked `Cache-Control: no-store, no-transform` (so compression doesn't hold it back) and `X-Accel-Buffering: no` (so nginx-style proxies don't either);
 - marks every answer `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`, so nothing the backend returns (FastAPI's own Swagger page is at `/docs`) can run as a page on Quire's origin.
 
 ```ts
