@@ -922,6 +922,42 @@ describe("DocScreen, reviewing Compose's changes", () => {
     expect(screen.getByRole("article")).toHaveTextContent("Pages map to page frames.");
   });
 
+  it("Accept all stops at a change the server refuses, and goes past it next time", async () => {
+    const log = serveReview({
+      answer: (decision, id) =>
+        decision === "accept" && id === "pc2" ? { status: 409, detail: NO_LONGER_FITS } : undefined,
+    });
+    await propose();
+
+    await userEvent.click(within(banner()).getByRole("button", { name: "Accept all" }));
+
+    expect(await within(card(2)).findByText(NO_LONGER_FITS)).toBeInTheDocument();
+    expect(log.accepted.map((a) => a.id)).toEqual(["pc1", "pc2"]);
+    expect(card(3)).toBeInTheDocument();
+    // Focus goes to the card that stopped the batch, which says why.
+    await waitFor(() => expect(card(2)).toHaveFocus());
+    expect(card(2)).toHaveAccessibleDescription(NO_LONGER_FITS);
+
+    // Accept all again doesn't send the refused change a second time.
+    await userEvent.click(within(banner()).getByRole("button", { name: "Accept all" }));
+    await waitFor(() => expect(queryCard(3)).not.toBeInTheDocument());
+    expect(log.accepted.map((a) => a.id)).toEqual(["pc1", "pc2", "pc3"]);
+    expect(card(2)).toBeInTheDocument();
+    // Only the refused change is left, so there's nothing more to accept.
+    expect(within(banner()).getByRole("button", { name: "Accept all" })).toBeDisabled();
+    expect(within(banner()).getByRole("button", { name: "Reject all" })).toBeEnabled();
+  });
+
+  it("keeps focus on a refused change's card when its Accept goes away", async () => {
+    serveReview({ answer: () => ({ status: 409, detail: NO_LONGER_FITS }) });
+    await propose();
+
+    await userEvent.click(within(card(1)).getByRole("button", { name: "Accept change 1" }));
+
+    await within(card(1)).findByText(NO_LONGER_FITS);
+    await waitFor(() => expect(card(1)).toHaveFocus());
+  });
+
   it("Reject all rejects every pending change in order", async () => {
     const log = serveReview();
     await propose();

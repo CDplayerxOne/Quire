@@ -61,7 +61,10 @@ export interface ComposeState {
   pendingChanges: ProposedChange[];
   /** Accepts or rejects one change; resolves true when it's decided. */
   decide: (change: ProposedChange, decision: Decision) => Promise<boolean>;
-  /** Accepts every pending change in position order; stops at the first failure. */
+  /**
+   * Accepts every pending change in position order; stops at the first
+   * failure. Changes the server already said no longer fit are skipped.
+   */
   acceptAll: () => Promise<void>;
   /** Rejects every pending change in position order; stops at the first failure. */
   rejectAll: () => Promise<void>;
@@ -71,6 +74,8 @@ export interface ComposeState {
   clearDecisionError: () => void;
   /** The server's word, by change id, that a change no longer fits the doc. */
   cardErrors: Record<string, string>;
+  /** The change whose decision failed last, or null; cleared as the next decision starts. */
+  failedChangeId: string | null;
   /** The last decision, for a polite live region. */
   announcement: string;
 }
@@ -108,12 +113,15 @@ export function useCompose(docId: string): ComposeState {
   const decidingRef = useRef(false);
   const [decisionError, setDecisionError] = useState<DecisionError | null>(null);
   const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
+  const [failedChangeId, setFailedChangeId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   // The latest changes, for batches that run across several renders.
   const changesRef = useRef<ProposedChange[]>([]);
+  const cardErrorsRef = useRef<Record<string, string>>({});
   useEffect(() => {
     changesRef.current = changes;
-  }, [changes]);
+    cardErrorsRef.current = cardErrors;
+  }, [changes, cardErrors]);
 
   const abort = useCallback(() => {
     controller.current?.abort();
@@ -132,6 +140,7 @@ export function useCompose(docId: string): ComposeState {
     setError(null);
     setDecisionError(null);
     setCardErrors({});
+    setFailedChangeId(null);
     setAnnouncement("");
   }, [abort]);
 
@@ -197,6 +206,7 @@ export function useCompose(docId: string): ComposeState {
         return "decided";
       } catch (caught) {
         const error = caught instanceof ApiError ? caught : new ApiError(0, null);
+        setFailedChangeId(change.id);
         if (isNoLongerFits(error)) {
           setCardErrors((now) => ({ ...now, [change.id]: error.detail ?? "" }));
         } else if (isAlreadyDecided(error)) {
@@ -228,6 +238,7 @@ export function useCompose(docId: string): ComposeState {
     decidingRef.current = true;
     setDeciding(true);
     setDecisionError(null);
+    setFailedChangeId(null);
     try {
       return await work();
     } finally {
@@ -251,7 +262,12 @@ export function useCompose(docId: string): ComposeState {
   const decideAll = useCallback(
     async (decision: Decision) => {
       await exclusive(async () => {
-        const queue = changesRef.current.filter((c) => c.status === "proposed");
+        // A change the server refused as no longer fitting would only be
+        // refused again and stop the batch there every time, so skip it.
+        const queue = changesRef.current.filter(
+          (c) =>
+            c.status === "proposed" && (decision === "reject" || !(c.id in cardErrorsRef.current)),
+        );
         let done = 0;
         for (const change of queue) {
           if ((await decideOne(change, decision)) !== "decided") break;
@@ -280,6 +296,7 @@ export function useCompose(docId: string): ComposeState {
     decisionError,
     clearDecisionError,
     cardErrors,
+    failedChangeId,
     announcement,
     sessionId,
     turns,

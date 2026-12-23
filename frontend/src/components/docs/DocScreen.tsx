@@ -249,17 +249,26 @@ function LoadedDoc({
   }
 
   // Once a decision is done, focus goes to the next pending change after the
-  // one decided (or the first), and to the prompt when none is left. A change
-  // still pending after a failure keeps focus where it was.
+  // one decided (or the first), and to the prompt when none is left. After a
+  // failure it goes to the card of the change that failed, unless it's still
+  // inside it: the button pressed may be gone (Accept, once the change no
+  // longer fits) or may have lost focus while it was disabled.
+  const failedChangeId = compose.failedChangeId;
   useEffect(() => {
     const from = focusAfter.current;
     if (from === null || compose.deciding) return;
     focusAfter.current = null;
+    const failed = pending.find((c) => c.id === failedChangeId);
+    if (failed) {
+      const failedCard = document.getElementById(changeCardId(failed.id));
+      if (!failedCard?.contains(document.activeElement)) failedCard?.focus();
+      return;
+    }
     if (from !== "all" && pending.some((c) => c.id === from.id)) return;
     const next =
       from === "all" ? pending[0] : (pending.find((c) => c.position > from.position) ?? pending[0]);
     document.getElementById(next ? changeCardId(next.id) : COMPOSE_PROMPT_ID)?.focus();
-  }, [compose.deciding, pending]);
+  }, [compose.deciding, pending, failedChangeId]);
 
   async function reloadForDecision() {
     const fresh = await refetch();
@@ -320,7 +329,12 @@ function LoadedDoc({
           >
             Reject all
           </Button>
-          <Button type="button" disabled={compose.deciding} onClick={() => decideAll("accept")}>
+          <Button
+            type="button"
+            // Changes the server refused can only be rejected.
+            disabled={compose.deciding || pending.every((c) => c.id in compose.cardErrors)}
+            onClick={() => decideAll("accept")}
+          >
             Accept all
           </Button>
         </>
