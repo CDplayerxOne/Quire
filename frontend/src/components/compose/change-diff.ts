@@ -60,12 +60,13 @@ function locate(markdown: string, anchor: TextAnchor): number | null {
   // The UTF-16 index where each code point starts, and one past the end.
   const unitAt: number[] = [0];
   for (const point of points) unitAt.push(unitAt[unitAt.length - 1] + point.length);
-  const pointAt = new Map(unitAt.map((unit, point) => [unit, point]));
 
   if (anchor.start <= points.length && markdown.startsWith(anchor.quote, unitAt[anchor.start])) {
     return unitAt[anchor.start];
   }
   if (!anchor.quote) return null;
+
+  const pointAt = new Map(unitAt.map((unit, point) => [unit, point]));
 
   const quoteLength = Array.from(anchor.quote).length;
   const prefix = Array.from(anchor.prefix);

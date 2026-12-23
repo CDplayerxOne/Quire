@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 
 import { ReadBlock } from "@/components/docs/DocBlocks";
 import type { Block } from "@/components/docs/docs-api";
@@ -118,7 +118,8 @@ export function ChangeCard({ change, block, disabled, error, onDecide }: ChangeC
   const headerId = useId();
   const reasonId = useId();
   const number = change.position + 1;
-  const { fits, view } = body(change, block);
+  // The doc re-renders on every progress event; a long block's diff needn't.
+  const { fits, view } = useMemo(() => body(change, block), [change, block]);
   const canAccept = fits && error === null;
 
   return (
