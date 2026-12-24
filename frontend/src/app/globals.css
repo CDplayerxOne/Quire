@@ -105,6 +105,9 @@
   --color-destructive: var(--q-destructive);
   --color-destructive-line: var(--q-destructive-line);
 
+  /* Floating layers only: popovers and thread cards (DESIGN.md, Shape and spacing). */
+  --shadow-float: 0 16px 40px rgb(0 0 0 / 0.6);
+
   --font-sans: var(--font-instrument-sans), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
 }
