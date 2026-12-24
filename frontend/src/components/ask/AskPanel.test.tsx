@@ -120,6 +120,14 @@ describe("AskPanel", () => {
     expect(await screen.findByText(`${"x".repeat(280)}…`)).toBeInTheDocument();
   });
 
+  it("takes at most the API's 4,000 characters in a question", async () => {
+    serveSources();
+    renderPanel();
+    await userEvent.click(await screen.findByRole("textbox", { name: /question/ }));
+    await userEvent.paste("x".repeat(4001));
+    expect(field()).toHaveValue("x".repeat(4000));
+  });
+
   it("focuses the question when it opens", async () => {
     serveSources();
     renderPanel();

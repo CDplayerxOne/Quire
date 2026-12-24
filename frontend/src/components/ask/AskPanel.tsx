@@ -21,6 +21,8 @@ export const ASK_QUESTION_ID = "ask-question";
 
 /** How much of the quote the card shows. */
 const QUOTE_PREVIEW = 280;
+/** The longest question the API takes (backend: AskRequest.question). */
+const MAX_QUESTION = 4000;
 
 export interface AskPanelProps {
   doc: Doc;
@@ -153,6 +155,7 @@ export function AskPanel({ doc, ask, onClose, onReloadDoc }: AskPanelProps) {
             ref={textarea}
             id={ASK_QUESTION_ID}
             rows={3}
+            maxLength={MAX_QUESTION}
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
