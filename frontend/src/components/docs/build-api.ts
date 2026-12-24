@@ -17,7 +17,7 @@ export interface BuildRequest {
   brief: string;
   /** Wins over the doc's own first heading when given. */
   title?: string;
-  /** The Stacks sources the build may read, at most 20. */
+  /** Which sources in Stacks the build may read, at most 20. */
   source_ids: string[];
 }
 

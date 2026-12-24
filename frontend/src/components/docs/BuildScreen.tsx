@@ -40,7 +40,7 @@ export interface BuildScreenProps {
 
 /**
  * New doc from a brief (DESIGN.md, New doc build; mockup 05): describe the
- * doc, pick the Stacks sources it may use, and watch it stream in section by
+ * doc, pick which sources in Stacks it may use, and watch it stream in section by
  * section. The doc is stored only when the build finishes, then it opens.
  */
 export function BuildScreen({ workspaceId, accountName }: BuildScreenProps) {
