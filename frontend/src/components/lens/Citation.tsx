@@ -10,8 +10,41 @@ import type { CitationRef } from "./citations";
 /** How long the pointer may be away before the popover closes, so it can cross the gap. */
 const CLOSE_DELAY_MS = 150;
 
-/** Keeps the popover this far from the right edge of the window. */
-const EDGE_PX = 16;
+/** Keeps the popover this far inside the window. */
+const WINDOW_EDGE_PX = 16;
+
+/** Keeps the popover this far inside a box that scrolls or clips it, like the Ask card. */
+const BOX_EDGE_PX = 8;
+
+/** The popover's widest, before the space around it narrows it. */
+const MAX_WIDTH_PX = 320;
+
+/**
+ * Whether an element cuts off what overflows it sideways. A box that scrolls
+ * one way scrolls the other too (overflow-y: auto makes overflow-x auto), so the
+ * popover's left edge would be lost and its right edge would add a scrollbar.
+ * Only `clip` leaves the other direction visible.
+ */
+function clipsSideways(element: Element): boolean {
+  const { display, overflowX, overflowY } = getComputedStyle(element);
+  // Overflow doesn't apply to inline boxes, so an inline `overflow-hidden` clips nothing.
+  if (display === "inline" || display === "contents") return false;
+  return overflowX !== "visible" || (overflowY !== "visible" && overflowY !== "clip");
+}
+
+/** The horizontal room the popover has: the window, narrowed by every box that clips it. */
+function roomAround(from: Element): { left: number; right: number } {
+  let left = WINDOW_EDGE_PX;
+  let right = window.innerWidth - WINDOW_EDGE_PX;
+  for (let el = from.parentElement; el && el !== document.body; el = el.parentElement) {
+    if (!clipsSideways(el)) continue;
+    // The inner (padding) box: past the border, short of a vertical scrollbar.
+    const inner = el.getBoundingClientRect().left + el.clientLeft;
+    left = Math.max(left, inner + BOX_EDGE_PX);
+    right = Math.min(right, inner + el.clientWidth - BOX_EDGE_PX);
+  }
+  return { left, right };
+}
 
 export interface CitationProps {
   /** The number shown, counted from 1 in the answer or doc. */
@@ -26,7 +59,6 @@ export interface CitationProps {
  */
 export function Citation({ n, citation }: CitationProps) {
   const [open, setOpen] = useState(false);
-  const [shift, setShift] = useState(0);
   const popoverId = useId();
   const wrapper = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -42,15 +74,23 @@ export function Citation({ n, citation }: CitationProps) {
   };
   useEffect(() => cancelClose, []);
 
-  // Keep the popover inside the window on narrow screens.
+  // Keep the whole popover in view: inside the window on narrow screens, and
+  // inside a box that scrolls or clips it (the Ask card is narrower than 320px).
+  // It's narrowed to the room there is, then moved left as far as it must be.
+  // Set on the element before paint, so it never shows clipped first.
   useLayoutEffect(() => {
-    if (!open || !panel.current) {
-      setShift(0);
-      return;
-    }
-    const { right } = panel.current.getBoundingClientRect();
-    const overflow = right - (window.innerWidth - EDGE_PX);
-    if (overflow > 0) setShift(-overflow);
+    const el = panel.current;
+    if (!el) return;
+    el.style.maxWidth = "";
+    el.style.transform = "";
+    if (!open) return;
+    const room = roomAround(el);
+    el.style.maxWidth = `${Math.max(0, Math.min(MAX_WIDTH_PX, room.right - room.left))}px`;
+    const box = el.getBoundingClientRect();
+    let shift = 0;
+    if (box.right > room.right) shift = room.right - box.right;
+    if (box.left + shift < room.left) shift = room.left - box.left;
+    if (shift) el.style.transform = `translateX(${shift}px)`;
   }, [open]);
 
   const focusInside = () => wrapper.current?.contains(document.activeElement) ?? false;
@@ -116,7 +156,6 @@ export function Citation({ n, citation }: CitationProps) {
         ref={panel}
         id={popoverId}
         hidden={!open}
-        style={shift ? { transform: `translateX(${shift}px)` } : undefined}
         // The padding bridges the gap to the number, so the pointer can reach the link.
         className="absolute top-full left-0 z-30 block w-max max-w-[min(320px,calc(100vw-32px))] pt-2 text-left"
       >
