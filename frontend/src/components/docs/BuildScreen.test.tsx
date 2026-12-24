@@ -200,6 +200,7 @@ describe("BuildScreen", () => {
     await startBuild();
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/docs/d9"));
+    expect(screen.getByRole("status")).toHaveTextContent("Opening the doc…");
     expect(queryClient.getQueryData(docKey("d9"))).toEqual(BUILT_DOC);
     expect(queryClient.getQueryState(docsKey("w1"))?.isInvalidated).toBe(true);
   });

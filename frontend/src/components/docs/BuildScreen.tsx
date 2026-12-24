@@ -127,6 +127,7 @@ function statusText(
   progress: BuildProgress | null,
   sections: SectionState[],
 ): string {
+  if (phase === "done") return "Opening the doc…";
   if (phase !== "building") return "";
   const writing = sections.findLast((s) => s.markdown === null);
   if (writing) return `Writing ${sectionLabel(writing.heading)}…`;
