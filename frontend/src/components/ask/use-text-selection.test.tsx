@@ -78,6 +78,17 @@ describe("useTextSelection", () => {
     expect(output()).toBeEmptyDOMElement();
   });
 
+  it("reads the selection again when the page scrolls, so its place stays current", () => {
+    render(<Harness />);
+    const range = document.createRange();
+    range.selectNodeContents(textOf("A small cache."));
+    act(() => {
+      document.getSelection()!.addRange(range);
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(output()).toHaveTextContent("b3|A small cache.");
+  });
+
   it("ignores selections across blocks", () => {
     render(<Harness />);
     select(textOf("Pages map to"), textOf("A small cache."));

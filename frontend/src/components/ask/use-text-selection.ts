@@ -52,13 +52,26 @@ export function useTextSelection(container: RefObject<HTMLElement | null>): Text
     function onChange() {
       const next = readSelection(container.current);
       setCurrent((now) =>
-        now && next && now.blockId === next.blockId && now.text === next.text && sameRect(now.rect, next.rect)
+        now &&
+        next &&
+        now.blockId === next.blockId &&
+        now.text === next.text &&
+        sameRect(now.rect, next.rect)
           ? now
           : next,
       );
     }
     document.addEventListener("selectionchange", onChange);
-    return () => document.removeEventListener("selectionchange", onChange);
+    // The rect is in viewport coordinates: scrolling (the page or any
+    // scroller, hence capture) and resizing move the selection without a
+    // selectionchange.
+    window.addEventListener("scroll", onChange, { capture: true, passive: true });
+    window.addEventListener("resize", onChange);
+    return () => {
+      document.removeEventListener("selectionchange", onChange);
+      window.removeEventListener("scroll", onChange, { capture: true });
+      window.removeEventListener("resize", onChange);
+    };
   }, [container]);
 
   return current;
