@@ -4,10 +4,12 @@ Read-only: nothing is stored. Logic lives in app/services/ask.py.
 """
 
 import uuid
+from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from ..auth import get_current_user_id
 from ..db.database import SessionDep
@@ -32,6 +34,28 @@ _ASK_ERRORS = (
     KeyNotSavedError,
     UndecryptableKeyError,
 )
+
+
+class _ClosingStreamingResponse(StreamingResponse):
+    """A stream that closes its generator when the response ends, however it ends.
+
+    Starlette stops iterating a sync generator when the reader disconnects but
+    doesn't close it, so its `finally` (which stops Ask's Claude call) would
+    wait for garbage collection. Once __call__ returns, no thread is running
+    the generator, so closing it here is safe.
+    """
+
+    def __init__(self, content: Iterator[str], **kwargs: object) -> None:
+        super().__init__(content, **kwargs)  # type: ignore[arg-type]
+        self._events = content
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            close = getattr(self._events, "close", None)
+            if close is not None:
+                close()
 
 
 def _ask_http_error(error: Exception) -> HTTPException:
@@ -75,7 +99,7 @@ def stream_answer(
     # The request's session would otherwise hold a pooled connection for the
     # whole answer. Ask's worker needs no database at all.
     session.close()
-    return StreamingResponse(
+    return _ClosingStreamingResponse(
         ask_events.events(make_client, prepared),
         media_type="text/event-stream",
         headers={"cache-control": "no-store", "x-accel-buffering": "no"},

@@ -9,16 +9,21 @@ is stored.
 # The tests take test_compose's fixtures by name, which ruff reads as redefinitions.
 # ruff: noqa: F811
 
+import gc
 import hashlib
 import json
 import logging
+import socket
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 import pytest
+import uvicorn
 from cryptography.fernet import Fernet
 from sqlalchemy import Engine, func, select, text
 from sqlmodel import Session, SQLModel
@@ -470,3 +475,70 @@ def test_logs_never_contain_the_question_quote_answer_or_source_text(
         "the model's own copy",
     ):
         assert secret not in ours
+
+
+@contextmanager
+def _served() -> Iterator[str]:
+    """The app served by a real uvicorn in a thread, as in production; yields its URL.
+
+    The test client reads every response to the end, so it can't leave early,
+    and calling the ASGI app directly closes the stream's generator when the
+    call's objects are freed, which a running server doesn't do.
+    """
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: server.started)
+        yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        sock.close()
+
+
+@pytest.fixture
+def no_cycle_collector() -> Iterator[None]:
+    """Turn off the cycle collector, which a quiet server may not run for a long while.
+
+    Starlette leaves a sync stream that the reader left in a reference cycle,
+    so without this a test could pass only because a collection happened to
+    close the stream.
+    """
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_enabled:
+            gc.enable()
+
+
+def test_leaving_mid_answer_stops_the_call(
+    ada: Person,
+    recorder: ClaudeRecorder,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    no_cycle_collector: None,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="app")
+    monkeypatch.setattr(compose_events, "HEARTBEAT_SECONDS", 0.02)
+    doc = new_doc(ada)
+    recorder.queue(delayed(blocks_stream(("text", ["one ", "two ", "three"])), 0.5))
+
+    with _served() as base, httpx.Client(base_url=base, trust_env=False, timeout=10) as http:
+        with http.stream(
+            "POST",
+            stream_path(doc["id"]),
+            json={"question": QUESTION},
+            headers={"Authorization": f"Bearer {ada.token}"},
+        ) as response:
+            for line in response.iter_lines():
+                # A keep-alive comes once the worker has started and Claude has the request.
+                if line == ": keep-alive":
+                    break
+        # Leaving: the connection is closed while Claude is still answering. The
+        # worker closes Claude's stream at its next event instead of finishing.
+        wait_for(lambda: "reader left" in caplog.text)
