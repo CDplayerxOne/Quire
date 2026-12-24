@@ -17,7 +17,7 @@ from typing import Any
 import anthropic
 
 from .. import claude_models
-from . import compose_prompt
+from . import compose_prompt, doc_build_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -411,3 +411,90 @@ def compose_changes(
         logger.warning("Compose got output that isn't a JSON object (request %s)", request_id)
         raise ClaudeError(COMPOSE_UNUSABLE)
     return ComposeReply(output=output, model=_model_that_answered(final))
+
+
+BUILD_TOO_LONG = (
+    "The doc got too long to write in one go. Ask for a shorter doc, or build it in parts."
+)
+BUILD_UNUSABLE = "Compose couldn't write this doc. Try again."
+
+# ("thinking", None) and ("writing", None) as Claude moves on, then
+# ("text", delta) for each piece of the doc as it streams.
+DocBuildEvent = Callable[[str, str | None], None]
+
+
+@dataclass(frozen=True)
+class BuiltDoc:
+    """The doc's whole markdown as Claude wrote it (unvalidated), and the model that wrote it."""
+
+    text: str
+    model: str
+
+
+def _relay_doc(stream: Any, on_event: DocBuildEvent) -> None:
+    phase: str | None = None
+    for event in stream:
+        if event.type == "content_block_start":
+            kind = event.content_block.type
+            if kind in ("thinking", "text") and phase != "writing" and phase != kind:
+                phase = "writing" if kind == "text" else "thinking"
+                on_event(phase, None)
+        elif event.type == "content_block_delta" and event.delta.type == "text_delta":
+            if event.delta.text:
+                on_event("text", event.delta.text)
+
+
+def write_doc(
+    client: anthropic.Anthropic,
+    *,
+    sources_json: str | None,
+    brief_json: str,
+    on_event: DocBuildEvent | None = None,
+) -> BuiltDoc:
+    """Ask Claude to write a new doc as markdown from a brief and the picked sources.
+
+    The instructions come first, then the sources (cached), then the brief.
+    The text is every text block of the final message joined in order: after
+    a mid-output fallback, the fallback model's continuation follows the
+    declined model's partial, as the streamed deltas did.
+
+    Raises ClaudeError with copy for the user if the request fails, Claude
+    declines, the doc runs past max_tokens (BUILD_TOO_LONG), or it stops for
+    any other reason (BUILD_UNUSABLE).
+    """
+    settings = claude_models.DOC_BUILD
+    system: list[dict[str, Any]] = [{"type": "text", "text": doc_build_prompt.INSTRUCTIONS}]
+    if sources_json is not None:
+        system.append({"type": "text", "text": sources_json, "cache_control": EPHEMERAL})
+    try:
+        with client.with_options(timeout=claude_models.DOC_BUILD_TIMEOUT).beta.messages.stream(
+            model=settings.model,
+            max_tokens=settings.max_tokens,
+            output_config={"effort": settings.effort},
+            system=system,
+            messages=[{"role": "user", "content": [{"type": "text", "text": brief_json}]}],
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        ) as stream:
+            if on_event is not None:
+                # The stream builds its final message while it's iterated.
+                _relay_doc(stream, on_event)
+            final = stream.get_final_message()
+            request_id = stream.request_id
+    except anthropic.APIError as error:
+        # Not chained: the SDK's exceptions carry the request, key included.
+        raise _claude_error(error, "building a doc") from None
+
+    if final.stop_reason == "refusal":
+        category = final.stop_details.category if final.stop_details else None
+        logger.info(
+            "Claude declined to build a doc (category %s, request %s)", category, request_id
+        )
+        raise ClaudeError(DECLINED_MESSAGE)
+    if final.stop_reason != "end_turn":
+        logger.warning("The doc build stopped with %s (request %s)", final.stop_reason, request_id)
+        if final.stop_reason == "max_tokens":
+            raise ClaudeError(BUILD_TOO_LONG)
+        raise ClaudeError(BUILD_UNUSABLE)
+    text = "".join(block.text for block in final.content if block.type == "text")
+    return BuiltDoc(text=text, model=_model_that_answered(final))
