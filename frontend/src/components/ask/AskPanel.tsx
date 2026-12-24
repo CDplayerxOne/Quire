@@ -101,7 +101,7 @@ export function AskPanel({ doc, ask, onClose, onReloadDoc }: AskPanelProps) {
       // Sticky beside the reading column; 57px is the top bar's height.
       className="sticky top-0 flex max-h-[calc(100dvh-57px)] w-[320px] shrink-0 flex-col gap-2 self-start p-4"
     >
-      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-[14px] bg-surface-2 p-4 text-sm leading-[1.55] shadow-[0_16px_40px_rgba(0,0,0,0.6)]">
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-[14px] bg-surface-2 p-4 text-sm leading-[1.55] shadow-float">
         <div className="flex items-center gap-2">
           <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.6} />
           <h2 className="flex-1 text-sm font-semibold text-fg">Ask</h2>

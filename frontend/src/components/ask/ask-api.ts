@@ -1,3 +1,4 @@
+import type { CitationRef } from "@/components/lens/citations";
 import { ApiError, apiEventStream } from "@/lib/api";
 
 /*
@@ -33,13 +34,9 @@ export interface AskRequest {
  * `start`/`end` are code points into the source's text when it was cited;
  * `excerpt` is the server's own copy of that text, cut short.
  */
-export interface AskCitation {
-  source_id: string;
-  source_title: string;
-  chunk_ids: string[];
+export interface AskCitation extends CitationRef {
   start: number;
   end: number;
-  excerpt: string;
 }
 
 /** A run of answer text and the citations (indexes into `citations`) that back it. */

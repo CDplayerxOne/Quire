@@ -724,7 +724,7 @@ function AskAboutSelection({
         top: Math.max(8, rect.top - 48),
         left: Math.max(8, rect.left + rect.width / 2),
       }}
-      className="fixed z-40 inline-flex h-9 pointer-coarse:h-11 -translate-x-1/2 items-center gap-1.5 rounded-[10px] bg-surface-3 px-3 text-[13px] font-semibold text-fg shadow-[0_16px_40px_rgba(0,0,0,0.6)] transition-colors hover:bg-surface-4 max-lg:hidden"
+      className="fixed z-40 inline-flex h-9 pointer-coarse:h-11 -translate-x-1/2 items-center gap-1.5 rounded-[10px] bg-surface-3 px-3 text-[13px] font-semibold text-fg shadow-float transition-colors hover:bg-surface-4 max-lg:hidden"
     >
       <MessageCircleQuestion aria-hidden="true" className="size-4" strokeWidth={1.6} />
       Ask
