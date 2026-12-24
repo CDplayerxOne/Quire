@@ -24,11 +24,13 @@ export function sse(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-/** The section events for BUILT_DOC, in the order the route sends them. */
+/**
+ * The section events for BUILT_DOC, in the order the route sends them. The
+ * intro (index 0, heading "") has no section_start: it's known only once written.
+ */
 export function sectionEvents(): string {
   return (
     sse("title", { title: "Midterm study guide" }) +
-    sse("section_start", { index: 0, heading: "" }) +
     sse("section", { index: 0, heading: "", markdown: "A guide to the first half of the course." }) +
     sse("section_start", { index: 1, heading: "CPU scheduling" }) +
     sse("section", {

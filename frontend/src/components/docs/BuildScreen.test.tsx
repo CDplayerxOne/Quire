@@ -131,18 +131,17 @@ describe("BuildScreen", () => {
     await stream.send(sse("progress", { step: "thinking" }));
     await waitFor(() => expect(status).toHaveTextContent("Thinking…"));
 
-    await stream.send(sse("progress", { step: "writing" }) + sse("section_start", { index: 0, heading: "" }));
-    await waitFor(() => expect(status).toHaveTextContent("Writing Introduction…"));
-    const list = screen.getByRole("list", { name: "Sections" });
-    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Introduction · writing…",
-    ]);
+    // The intro has no section_start: it shows once it's written.
+    await stream.send(sse("progress", { step: "writing" }));
+    await waitFor(() => expect(status).toHaveTextContent("Writing…"));
+    expect(screen.queryByRole("list", { name: "Sections" })).toBeNull();
 
     await stream.send(
       sse("section", { index: 0, heading: "", markdown: "A guide." }) +
         sse("section_start", { index: 1, heading: "CPU scheduling" }),
     );
     await waitFor(() => expect(status).toHaveTextContent("Writing CPU scheduling…"));
+    const list = screen.getByRole("list", { name: "Sections" });
     expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "✓ Introduction done",
       "CPU scheduling · writing…",

@@ -29,7 +29,6 @@ const EVENTS =
   sse("progress", { step: "thinking" }) +
   sse("progress", { step: "writing" }) +
   sse("title", { title: DOC.title }) +
-  sse("section_start", { index: 0, heading: "" }) +
   sse("section", { index: 0, heading: "", markdown: DOC.blocks[0].markdown }) +
   sse("section_start", { index: 1, heading: "CPU scheduling" }) +
   sse("section", { index: 1, heading: "CPU scheduling", markdown: DOC.blocks[1].markdown });

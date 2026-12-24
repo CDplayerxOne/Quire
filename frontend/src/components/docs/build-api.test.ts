@@ -38,7 +38,6 @@ describe("streamBuild", () => {
       ["progress", { step: "thinking" }],
       ["progress", { step: "writing" }],
       ["title", "Midterm study guide"],
-      ["start", { index: 0, heading: "" }],
       ["section", { index: 0, heading: "", markdown: "A guide to the first half of the course." }],
       ["start", { index: 1, heading: "CPU scheduling" }],
       [
@@ -113,7 +112,7 @@ describe("streamBuild", () => {
     ).resolves.toEqual(BUILT_DOC);
     expect(onProgress.mock.calls[0]).toEqual([{ step: "reading" }]);
     expect(onTitle.mock.calls).toEqual([["Midterm study guide"]]);
-    expect(onSectionStart).toHaveBeenCalledTimes(3);
+    expect(onSectionStart).toHaveBeenCalledTimes(2);
     expect(onSection).toHaveBeenCalledTimes(3);
   });
 
