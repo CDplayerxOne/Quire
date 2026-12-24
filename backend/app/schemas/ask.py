@@ -25,6 +25,13 @@ def _not_only_whitespace(value: str) -> str:
     return value
 
 
+def _answer_has_text(value: str) -> str:
+    # Claude rejects a text block that's only whitespace, so catch it here as a 422.
+    if not value.strip():
+        raise ValueError("An earlier answer is empty. Close the thread and ask again.")
+    return value
+
+
 # Kept as shown, not stripped: it's the reader's selection.
 Quote = Annotated[
     Text, Field(min_length=1, max_length=MAX_QUOTE), AfterValidator(_not_only_whitespace)
@@ -46,7 +53,9 @@ class AskTurn(_Strict):
     """An earlier question in the thread and the answer it got, as plain text."""
 
     question: Prompt
-    answer: Text = Field(min_length=1, max_length=MAX_ANSWER)
+    answer: Annotated[
+        Text, Field(min_length=1, max_length=MAX_ANSWER), AfterValidator(_answer_has_text)
+    ]
 
 
 class AskRequest(_Strict):

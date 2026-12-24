@@ -103,7 +103,8 @@ def cited_answer(content: Sequence[Any], sources: Sequence[AskSource], model: st
     segments: list[AskSegment] = []
     dropped = 0
     for block in content:
-        if getattr(block, "type", None) != "text":
+        # An empty block has no segment to point at its citations.
+        if getattr(block, "type", None) != "text" or not block.text:
             continue
         refs: list[int] = []
         for raw in block.citations or []:
@@ -117,8 +118,7 @@ def cited_answer(content: Sequence[Any], sources: Sequence[AskSource], model: st
                 citations.append(citation)
             if index_of[key] not in refs:
                 refs.append(index_of[key])
-        if block.text:
-            segments.append(AskSegment(text=block.text, citations=refs))
+        segments.append(AskSegment(text=block.text, citations=refs))
     if dropped:
         logger.info("Ask dropped %d citations that didn't fit the sources", dropped)
     return AskAnswer(segments=segments, citations=citations, model=model)

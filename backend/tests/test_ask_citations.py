@@ -165,6 +165,14 @@ def test_drops_empty_segments_and_logs_only_a_count(caplog: pytest.LogCaptureFix
     assert "secret cited words" not in logged and "Kept." not in logged
 
 
+def test_citations_on_an_empty_text_block_are_not_kept() -> None:
+    # No segment could point at them, so they'd be citations nothing cites.
+    answer = cited_answer([text("", cite(0, 0, 1)), text("Kept.")], SOURCES, "m")
+
+    assert answer.citations == []
+    assert [s.model_dump() for s in answer.segments] == [{"text": "Kept.", "citations": []}]
+
+
 def test_non_text_blocks_are_skipped() -> None:
     thinking: Any = type("Block", (), {"type": "thinking"})()
 
