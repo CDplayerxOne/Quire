@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Citation } from "./Citation";
 import type { CitationRef } from "./citations";
@@ -80,6 +80,39 @@ describe("Citation", () => {
     await user.unhover(trigger());
     await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
     expect(trigger()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes on Escape when only the pointer opened it, before the page's own Escape", async () => {
+    // Content shown on hover must be dismissible without moving the pointer
+    // (WCAG 1.4.13), and the first Escape is the popover's, not the thread's.
+    const user = userEvent.setup();
+    const pageEscape = vi.fn();
+    render(
+      <div
+        onKeyDown={(event) => {
+          if (event.key === "Escape") pageEscape();
+        }}
+      >
+        <textarea aria-label="Question" />
+        <p>
+          Paging splits memory into frames.
+          <Citation n={2} citation={CITATION} />
+        </p>
+      </div>,
+    );
+    const question = screen.getByRole("textbox", { name: "Question" });
+    question.focus();
+    await user.hover(trigger());
+    expect(trigger()).toHaveAttribute("aria-expanded", "true");
+
+    await user.keyboard("{Escape}");
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+    expect(question).toHaveFocus();
+    expect(pageEscape).not.toHaveBeenCalled();
+
+    // Once it's closed, Escape is the page's again.
+    await user.keyboard("{Escape}");
+    expect(pageEscape).toHaveBeenCalledTimes(1);
   });
 
   it("shows the source title and the excerpt as text", async () => {

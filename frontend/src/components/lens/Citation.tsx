@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { passageHref } from "@/components/stacks/stacks-api";
 
@@ -55,20 +55,28 @@ export function Citation({ n, citation }: CitationProps) {
 
   const focusInside = () => wrapper.current?.contains(document.activeElement) ?? false;
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !open) return;
-    event.stopPropagation();
-    setOpen(false);
-    refocusing.current = true;
-    button.current?.focus();
-    refocusing.current = false;
-  };
+  // Escape closes it wherever focus is, also when only the pointer opened it
+  // (WCAG 1.4.13). It's caught before the page's own handlers, so the first
+  // Escape closes the popover and not, say, the thread around it.
+  useEffect(() => {
+    if (!open) return;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.stopPropagation();
+      setOpen(false);
+      if (!wrapper.current?.contains(document.activeElement)) return;
+      refocusing.current = true;
+      button.current?.focus();
+      refocusing.current = false;
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [open]);
 
   return (
     <span
       ref={wrapper}
       className="relative"
-      onKeyDown={onKeyDown}
       onMouseEnter={() => {
         hovered.current = true;
         cancelClose();
