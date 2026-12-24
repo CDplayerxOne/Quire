@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { useRef } from "react";
+import { useRef, type RefObject } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { useTextSelection } from "./use-text-selection";
@@ -93,6 +93,60 @@ describe("useTextSelection", () => {
     render(<Harness />);
     select(textOf("Pages map to"), textOf("A small cache."));
     expect(output()).toBeEmptyDOMElement();
+  });
+
+  it("keeps a selection that ends at the start of the next block, as a triple-click does", () => {
+    render(<Harness />);
+    const paragraph = screen.getByText("Pages map to", { exact: false });
+    const next = paragraph.closest("[data-block-id]")!.nextElementSibling!;
+    const range = document.createRange();
+    range.setStart(paragraph.firstChild!, 0);
+    range.setEnd(next, 0);
+    act(() => {
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    expect(output()).toHaveTextContent("b1|Pages map to frames.");
+  });
+
+  it("keeps a selection that starts at the very end of the block before", () => {
+    render(<Harness />);
+    const caption = textOf("A TLB lookup");
+    select(caption, textOf("A small cache."), (caption.textContent ?? "").length);
+    expect(output()).toHaveTextContent("b3|A small cache.");
+  });
+
+  it("reads a selection already made when it starts watching", () => {
+    // The floating Ask mounts again after a thread closes, with the selection still there.
+    function Late({ watching }: { watching: boolean }) {
+      const article = useRef<HTMLElement>(null);
+      return (
+        <>
+          <article ref={article}>
+            <div data-block-id="b1" data-block-type="text" className="contents">
+              <p>Pages map to frames.</p>
+            </div>
+          </article>
+          {watching && <Watcher article={article} />}
+        </>
+      );
+    }
+    function Watcher({ article }: { article: RefObject<HTMLElement | null> }) {
+      const selection = useTextSelection(article);
+      return (
+        <output aria-label="Selection">
+          {selection ? `${selection.blockId}|${selection.text}` : ""}
+        </output>
+      );
+    }
+    const { rerender } = render(<Late watching={false} />);
+    const range = document.createRange();
+    range.selectNodeContents(textOf("Pages map to frames."));
+    document.getSelection()!.addRange(range);
+    rerender(<Late watching />);
+    expect(output()).toHaveTextContent("b1|Pages map to frames.");
   });
 
   it("ignores selections in images or widgets", () => {

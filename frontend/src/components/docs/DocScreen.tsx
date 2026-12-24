@@ -16,7 +16,11 @@ import {
 
 import { ASK_PANEL_ID, AskPanel } from "@/components/ask/AskPanel";
 import { useAsk } from "@/components/ask/use-ask";
-import { useTextSelection, type TextSelection } from "@/components/ask/use-text-selection";
+import {
+  currentSelection,
+  useTextSelection,
+  type TextSelection,
+} from "@/components/ask/use-text-selection";
 import { ChangeCard, changeCardId, type Decision } from "@/components/compose/ChangeCard";
 import type { ProposedChange } from "@/components/compose/compose-api";
 import {
@@ -170,7 +174,6 @@ function LoadedDoc({
   // panel at a time sits beside the reading column (DESIGN.md, Thread card).
   const ask = useAsk(doc.id);
   const asking = ask.isOpen;
-  const selection = useTextSelection(articleRef);
   // The version the edits started from: its revision goes with the next save.
   const [base, setBase] = useState(doc);
   const [draft, setDraft] = useState(() => draftOf(doc));
@@ -251,7 +254,7 @@ function LoadedDoc({
 
   function toggleAsk() {
     if (asking) closeAsk();
-    else openAsk(selection);
+    else openAsk(currentSelection(articleRef.current));
   }
 
   function closeAsk() {
@@ -406,6 +409,8 @@ function LoadedDoc({
           // The 320px thread column needs a wide screen, as Compose does; once
           // open it stays closable (and focus can return here) if the window narrows.
           className={asking ? undefined : "max-lg:hidden"}
+          // Pressing it mustn't clear the selection it asks about.
+          onMouseDown={(event) => event.preventDefault()}
           onClick={toggleAsk}
         >
           Ask
@@ -516,8 +521,8 @@ function LoadedDoc({
           />
         )}
       </div>
-      {selection && !editing && !composing && !asking && (
-        <AskAboutSelection selection={selection} onAsk={() => openAsk(selection)} />
+      {!editing && !composing && !asking && (
+        <AskAboutSelection articleRef={articleRef} onAsk={openAsk} />
       )}
       {/* Says how each decision went; mounted with the screen so it's heard. */}
       <p aria-live="polite" className="sr-only">
@@ -704,14 +709,20 @@ function DocArticle({
   );
 }
 
-/** The floating Ask just above a selection in a text block (DESIGN.md, Thread card (Ask)). */
+/**
+ * The floating Ask just above a selection in a text block (DESIGN.md, Thread
+ * card (Ask)). It watches the selection itself, so following it as the page
+ * scrolls re-renders only this button, not the whole doc.
+ */
 function AskAboutSelection({
-  selection,
+  articleRef,
   onAsk,
 }: {
-  selection: TextSelection;
-  onAsk: () => void;
+  articleRef: RefObject<HTMLElement | null>;
+  onAsk: (selection: TextSelection) => void;
 }) {
+  const selection = useTextSelection(articleRef);
+  if (!selection) return null;
   const { rect } = selection;
   return (
     <button
@@ -719,7 +730,7 @@ function AskAboutSelection({
       aria-label="Ask about the selected text"
       // Pressing it mustn't clear the selection it asks about.
       onMouseDown={(event) => event.preventDefault()}
-      onClick={onAsk}
+      onClick={() => onAsk(selection)}
       style={{
         top: Math.max(8, rect.top - 48),
         left: Math.max(8, rect.left + rect.width / 2),
