@@ -132,9 +132,13 @@ class _Usable:
     summary: str
 
 
-def _picked_sources(
+def picked_sources(
     session: Session, workspace_id: int, source_ids: list[uuid.UUID]
 ) -> list[StacksSource]:
+    """Load the sources the user picked, all in the doc's own workspace.
+
+    Shared by Compose, Ask and the doc build, which read only picked sources.
+    """
     if not source_ids:
         return []
     sources = list(
@@ -287,7 +291,7 @@ def prepare(
     doc_id, doc_public_id, workspace_id = doc.id, doc.public_id, workspace.id
     title, blocks, revision = doc.title, list(doc.blocks), doc.revision
 
-    sources = _picked_sources(session, workspace_id, body.source_ids)
+    sources = picked_sources(session, workspace_id, body.source_ids)
     session_pk: int | None = None
     if body.session_id is not None:
         session_pk = _session_for_doc(session, user_id, doc_id, body.session_id).id
