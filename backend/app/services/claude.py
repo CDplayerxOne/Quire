@@ -17,7 +17,7 @@ from typing import Any
 import anthropic
 
 from .. import claude_models
-from . import compose_prompt
+from . import ask_prompt, compose_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +241,128 @@ def write_title(client: anthropic.Anthropic, prompt: str) -> str | None:
         return None
     text = "".join(block.text for block in message.content if block.type == "text")
     return _tidy_title(text) or None
+
+
+ASK_UNUSABLE = "Ask couldn't finish this answer. Try asking a shorter question."
+
+# ("thinking", None) and ("writing", None) when Claude's phase changes, and
+# ("text", delta) for each piece of answer text as it arrives.
+AskEvent = Callable[[str, str | None], None]
+
+
+class AskStopped(Exception):
+    """The reader left, so the answer was abandoned and the stream closed."""
+
+
+@dataclass(frozen=True)
+class AskReply:
+    """Claude's final content for an Ask question, citations and all, and who wrote it."""
+
+    # The text blocks carry the citations; they're untrusted model output.
+    content: list[Any]
+    # A server-side fallback may have answered instead of ASK.model.
+    model: str
+
+
+def _ask_messages(
+    documents: list[dict[str, Any]],
+    doc_json: str,
+    question_text: str,
+    history: list[tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """The thread as messages: the sources, the doc and the first question, then the turns.
+
+    Earlier answers go back as plain assistant text with no citations. Cache
+    breakpoints sit on the last document (in `documents`), the doc and the
+    last earlier answer: three of the four allowed.
+    """
+    first = history[0][0] if history else question_text
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "user",
+            "content": [
+                *documents,
+                {"type": "text", "text": doc_json, "cache_control": EPHEMERAL},
+                {"type": "text", "text": first},
+            ],
+        }
+    ]
+    for index, (_, answer) in enumerate(history):
+        reply: dict[str, Any] = {"type": "text", "text": answer}
+        if index == len(history) - 1:
+            reply["cache_control"] = EPHEMERAL
+        messages.append({"role": "assistant", "content": [reply]})
+        following = history[index + 1][0] if index + 1 < len(history) else question_text
+        messages.append({"role": "user", "content": [{"type": "text", "text": following}]})
+    return messages
+
+
+def answer_question(
+    client: anthropic.Anthropic,
+    *,
+    documents: list[dict[str, Any]],
+    doc_json: str,
+    question_text: str,
+    history: list[tuple[str, str]],
+    on_event: AskEvent,
+    should_stop: Callable[[], bool],
+) -> AskReply:
+    """Answer a question about the open doc, citing the documents (the picked sources).
+
+    `history` holds the thread's earlier turns as (question text, answer).
+    Citations can't be combined with structured outputs, so the answer is
+    free text; its citations are read from the final message, not from the
+    streamed deltas.
+
+    `should_stop` is checked between streamed events. Once it's true the
+    stream is closed, so no more is generated, and AskStopped is raised.
+    Raises ClaudeError with copy for the user if the request fails, Claude
+    declines, or the answer was cut off.
+    """
+    settings = claude_models.ASK
+    stopped = False
+    try:
+        with client.with_options(timeout=claude_models.ASK_TIMEOUT).beta.messages.stream(
+            model=settings.model,
+            max_tokens=settings.max_tokens,
+            output_config={"effort": settings.effort},
+            system=[{"type": "text", "text": ask_prompt.INSTRUCTIONS}],
+            messages=_ask_messages(documents, doc_json, question_text, history),
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        ) as stream:
+            for event in stream:
+                if should_stop():
+                    stopped = True
+                    break
+                if event.type == "content_block_start":
+                    if event.content_block.type == "thinking":
+                        on_event("thinking", None)
+                    elif event.content_block.type == "text":
+                        on_event("writing", None)
+                elif event.type == "content_block_delta" and event.delta.type == "text_delta":
+                    on_event("text", event.delta.text)
+            # Leaving the block closes the HTTP stream.
+            final = None if stopped else stream.get_final_message()
+            request_id = stream.request_id
+    except anthropic.APIError as error:
+        # Not chained: the SDK's exceptions carry the request, key included.
+        raise _claude_error(error, "answering a question") from None
+    if final is None:
+        raise AskStopped
+
+    if final.stop_reason == "refusal":
+        category = final.stop_details.category if final.stop_details else None
+        logger.info("Claude declined to answer (category %s, request %s)", category, request_id)
+        raise ClaudeError(DECLINED_MESSAGE)
+    if final.stop_reason != "end_turn":
+        logger.warning(
+            "Ask got no usable answer: stopped with %s (request %s)",
+            final.stop_reason,
+            request_id,
+        )
+        raise ClaudeError(ASK_UNUSABLE)
+    return AskReply(content=list(final.content), model=_model_that_answered(final))
 
 
 COMPOSE_UNUSABLE = "Compose couldn't propose a change this time. Try again."

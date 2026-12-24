@@ -76,3 +76,16 @@ Then write the fixture by hand from `headers.txt` and `body.json`:
 
 The `anthropic-version` header matches what the pinned SDK sends
 (`anthropic._constants.ANTHROPIC_API_VERSION`).
+
+## Ask (day 12)
+
+`stream_ask_cited.sse` and `stream_ask_fallback_mid_output.sse` are synthetic,
+written in the documented streaming shape for citations: answer text arrives
+as `text_delta`s and each citation as a `citations_delta` on the same text
+block, with a `content_block_location` (`document_index`, 0-based
+`start_block_index`, exclusive `end_block_index`). `cited_text` deliberately
+differs from the source text, so tests show Ask's excerpts come from its own
+copy of the source. The cited fixture cites document 0's first block and
+document 1's first two blocks, so the integration tests pick two sources of
+two chunks each. In the fallback fixture, Opus 5.5 writes the first text
+block, a `fallback` block follows, and Opus 4.8 writes the cited rest.
