@@ -281,6 +281,21 @@ describe("AskPanel", () => {
     expect(sent[2].history).toEqual([{ question: "Q2", answer: "é".repeat(20_000) }]);
   });
 
+  it("history skips answers that are only whitespace, which the API refuses", async () => {
+    serveSources();
+    const sent = serveStream(
+      askEvents({ segments: [{ text: " \n ", citations: [] }], citations: [], model: "m" }, []),
+      askEvents(),
+    );
+    renderPanel();
+    await askQuestion("Q1");
+    await waitFor(() => expect(field()).toHaveValue(""));
+    await askQuestion("Q2");
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent[1].history).toEqual([]);
+  });
+
   it("says when an answer has no citations", async () => {
     serveSources();
     serveStream(askEvents({ segments: [{ text: "From the doc alone.", citations: [] }], citations: [], model: "m" }, []));

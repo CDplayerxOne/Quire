@@ -106,9 +106,11 @@ export function useAsk(docId: string): AskState {
       controller.current = own;
       const history: AskTurn[] = turnsRef.current
         .flatMap((t) => {
-          // The API refuses an empty answer and one past 20,000 code points.
-          const points = t.answer ? Array.from(answerText(t.answer)) : [];
-          if (!points.length) return [];
+          // The API refuses an answer that's empty or only whitespace, and one
+          // past 20,000 code points.
+          const text = t.answer ? answerText(t.answer) : "";
+          if (!text.trim()) return [];
+          const points = Array.from(text);
           return [{ question: t.question, answer: points.slice(0, MAX_HISTORY_ANSWER).join("") }];
         })
         .slice(-MAX_HISTORY);
