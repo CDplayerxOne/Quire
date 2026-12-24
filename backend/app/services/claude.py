@@ -317,7 +317,7 @@ def answer_question(
     `should_stop` is checked between streamed events. Once it's true the
     stream is closed, so no more is generated, and AskStopped is raised.
     Raises ClaudeError with copy for the user if the request fails, Claude
-    declines, or the answer was cut off.
+    declines, or the answer was cut off or has no text.
     """
     settings = claude_models.ASK
     stopped = False
@@ -362,6 +362,11 @@ def answer_question(
             request_id,
         )
         raise ClaudeError(ASK_UNUSABLE)
+    if not any(block.type == "text" and block.text.strip() for block in final.content):
+        # The thread sends answers back with its next question, and Claude
+        # rejects a blank text block, so a blank answer would break the thread.
+        logger.warning("Ask got an answer with no text (request %s)", request_id)
+        raise ClaudeError(FAILED_MESSAGE)
     return AskReply(content=list(final.content), model=_model_that_answered(final))
 
 

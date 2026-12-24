@@ -299,6 +299,8 @@ TURN = {"question": "Earlier?", "answer": "Earlier answer."}
         (_body(quote={"block_id": B1, "text": "x" * 5_001}), 422, None),
         (_body(history=[TURN] * 11), 422, None),
         (_body(history=[{**TURN, "answer": "x" * 20_001}]), 422, None),
+        # Claude rejects a text block that's only whitespace, so it fails here instead.
+        (_body(history=[{**TURN, "answer": " \n "}]), 422, None),
     ],
     ids=[
         "no-key",
@@ -317,6 +319,7 @@ TURN = {"question": "Earlier?", "answer": "Earlier answer."}
         "long-quote",
         "11-turns",
         "long-answer",
+        "blank-answer",
     ],
 )
 def test_errors_before_the_stream_are_plain_http(

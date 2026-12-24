@@ -33,6 +33,7 @@ QUESTION = "What does Stacks hold?"
 DECLINED = "Claude declined to answer this. Try rewording it."
 UNUSABLE = "Ask couldn't finish this answer. Try asking a shorter question."
 BUSY = "Claude is busy right now. Try again in a moment."
+FAILED = "Claude couldn't answer this request. Try again."
 
 LOW = uuid.UUID("10000000-0000-4000-8000-000000000001")
 HIGH = uuid.UUID("f0000000-0000-4000-8000-000000000001")
@@ -237,6 +238,15 @@ def test_max_tokens_raises_unusable() -> None:
     with pytest.raises(ClaudeError) as raised:
         ask(ClaudeRecorder(reply))
     assert raised.value.message == UNUSABLE
+
+
+@pytest.mark.parametrize("answer", ["", " \n "], ids=["empty", "whitespace"])
+def test_an_answer_with_no_text_raises_failed(answer: str) -> None:
+    # A thread sends its answers back with the next question, and Claude
+    # rejects a blank text block, so a blank answer would break the thread.
+    with pytest.raises(ClaudeError) as raised:
+        ask(ClaudeRecorder(blocks_stream(("thinking",), ("text", [answer]))))
+    assert raised.value.message == FAILED
 
 
 @pytest.mark.parametrize(
