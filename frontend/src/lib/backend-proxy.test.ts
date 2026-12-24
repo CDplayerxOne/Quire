@@ -514,6 +514,57 @@ describe("proxyToBackend", () => {
       expect((await pending).status).toBe(502);
     });
 
+    it.each([
+      ["Compose", ["docs", "d1", "compose", "stream"]],
+      ["Ask", ["docs", "d1", "ask", "stream"]],
+      ["the doc build", ["workspaces", "w1", "docs", "build", "stream"]],
+    ])("gives %s's stream the long limit", async (_name, segments) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const fetchMock = hangingFetch();
+      const { deps } = setup({ fetch: fetchMock });
+      const pending = proxyToBackend(
+        browserRequest(`/${segments.join("/")}`, { method: "POST", body: "{}" }),
+        segments,
+        deps,
+      );
+      await untilForwarded(fetchMock);
+      const signal = forwarded(fetchMock).init.signal!;
+
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(15 * 60_000 - 31_000);
+      expect(signal.aborted).toBe(true);
+      expect((await pending).status).toBe(502);
+    });
+
+    it.each([
+      [["docs", "d1", "ask", "stream", "x"], "POST"],
+      [["docs", "ask", "stream"], "POST"],
+      [["docs", "d1", "ask", "stream"], "GET"],
+      [["workspaces", "w1", "docs", "build"], "POST"],
+      [["workspaces", "w1", "build", "stream"], "POST"],
+      [["workspaces", "w1", "docs", "build", "stream"], "GET"],
+      [["docs", "w1", "docs", "build", "stream"], "POST"],
+      [["workspaces", "w1", "ask", "stream"], "POST"],
+    ])("keeps 30 seconds for Ask and build look-alikes: %j %s", async (segments, method) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const fetchMock = hangingFetch();
+      const { deps } = setup({ fetch: fetchMock });
+      const pending = proxyToBackend(
+        browserRequest(`/${segments.join("/")}`, {
+          method,
+          body: method === "GET" ? undefined : "{}",
+        }),
+        segments,
+        deps,
+      );
+      await untilForwarded(fetchMock);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(forwarded(fetchMock).init.signal!.aborted).toBe(true);
+      await pending;
+    });
+
     it("stops the backend request when the browser leaves", async () => {
       const fetchMock = hangingFetch();
       const { deps } = setup({ fetch: fetchMock });
