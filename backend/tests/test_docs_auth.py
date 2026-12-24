@@ -17,6 +17,7 @@ DOC = uuid.uuid4()
         ("GET", f"/docs/{DOC}", None),
         ("PATCH", f"/docs/{DOC}", {"title": "Notes"}),
         ("DELETE", f"/docs/{DOC}", None),
+        ("POST", f"/workspaces/{WORKSPACE}/docs/build/stream", {"brief": "Rivers"}),
     ],
 )
 def test_docs_endpoints_need_sign_in(
