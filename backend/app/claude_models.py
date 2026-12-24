@@ -31,6 +31,13 @@ class ModelSettings:
 
 # Per-feature settings. Compose and Ask are added here as they move to Claude.
 
+# The doc build: writes a new doc, section by section, from a brief and the
+# sources the user picked. Streamed plain markdown, so a long doc doesn't hit
+# request timeouts; 64,000 tokens covers its thinking and a long doc.
+DOC_BUILD = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
+# Seconds the SDK waits on each step of a build call, as for Compose.
+DOC_BUILD_TIMEOUT = 120.0
+
 # Compose: proposes changes to the open doc from the sources the user picked.
 # Streamed, so a long proposal doesn't hit request timeouts. Effort medium is
 # the model's default, set explicitly; raising it costs users more per prompt.
