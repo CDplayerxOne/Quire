@@ -252,6 +252,27 @@ describe("AskPanel", () => {
     );
   });
 
+  it("history skips empty answers and cuts long ones to the API's 20,000 characters", async () => {
+    serveSources();
+    const long = "é".repeat(20_005);
+    const sent = serveStream(
+      askEvents({ segments: [], citations: [], model: "m" }, []),
+      askEvents({ segments: [{ text: long, citations: [] }], citations: [], model: "m" }, []),
+      askEvents(),
+    );
+    renderPanel();
+    await askQuestion("Q1");
+    await waitFor(() => expect(send()).toBeDisabled());
+    await waitFor(() => expect(field()).toHaveValue(""));
+    await askQuestion("Q2");
+    await waitFor(() => expect(field()).toHaveValue(""));
+    await askQuestion("Q3");
+    await waitFor(() => expect(sent).toHaveLength(3));
+
+    expect(sent[1].history).toEqual([]);
+    expect(sent[2].history).toEqual([{ question: "Q2", answer: "é".repeat(20_000) }]);
+  });
+
   it("says when an answer has no citations", async () => {
     serveSources();
     serveStream(askEvents({ segments: [{ text: "From the doc alone.", citations: [] }], citations: [], model: "m" }, []));

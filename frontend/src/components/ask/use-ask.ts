@@ -6,6 +6,8 @@ import { streamAsk, type AskAnswer, type AskProgress, type AskQuote, type AskTur
 
 /** The most earlier turns one question carries (backend: AskRequest.history). */
 export const MAX_HISTORY = 10;
+/** The longest answer history may carry, in code points (backend: AskTurn.answer). */
+export const MAX_HISTORY_ANSWER = 20_000;
 
 /** One question in the thread and what Ask answered. */
 export interface AskThreadTurn {
@@ -103,9 +105,13 @@ export function useAsk(docId: string): AskState {
       const own = new AbortController();
       controller.current = own;
       const history: AskTurn[] = turnsRef.current
-        .filter((t): t is AskThreadTurn & { answer: AskAnswer } => t.answer !== undefined)
-        .slice(-MAX_HISTORY)
-        .map((t) => ({ question: t.question, answer: answerText(t.answer) }));
+        .flatMap((t) => {
+          // The API refuses an empty answer and one past 20,000 code points.
+          const points = t.answer ? Array.from(answerText(t.answer)) : [];
+          if (!points.length) return [];
+          return [{ question: t.question, answer: points.slice(0, MAX_HISTORY_ANSWER).join("") }];
+        })
+        .slice(-MAX_HISTORY);
       const sourceIds = picked;
       const index = turnsRef.current.length;
       const update = (change: (turn: AskThreadTurn) => AskThreadTurn) =>
