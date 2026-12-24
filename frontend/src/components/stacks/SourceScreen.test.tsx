@@ -422,6 +422,34 @@ describe("SourceScreen, a cited passage", () => {
     expect(mark?.textContent).toBe("The TLB caches translations. It is small.");
   });
 
+  it("doesn't take focus back when the page checks the source again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    citing("c2");
+    serve();
+    server.use(
+      http.get("*/api/backend/stacks/s1", () => {
+        reads += 1;
+        // Each check brings something new, so the page renders again while it's indexing.
+        return HttpResponse.json({
+          ...CHUNKED,
+          index_status: "pending",
+          updated_at: `2026-12-20T10:00:0${reads}Z`,
+        });
+      }),
+    );
+    renderSource();
+    const mark = await findMark();
+    await waitFor(() => expect(mark).toHaveFocus());
+    const remove = screen.getByRole("button", { name: "Remove from Stacks" });
+    remove.focus();
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(remove).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
   it("says the passage changed when a chunk is gone", async () => {
     citing("c2,gone");
     serve(CHUNKED);
