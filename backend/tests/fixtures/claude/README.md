@@ -27,6 +27,8 @@ Each file holds one HTTP response:
 | `stream_compose_unusable.sse` | the same | 200, structured JSON whose changes name unknown block ids or quote text the doc doesn't have, `end_turn` |
 | `stream_compose_max_tokens.sse` | the same, cut off | 200, the start of the JSON, then `stop_reason: "max_tokens"` |
 | `stream_compose_fallback_mid_output.sse` | the same with `fallbacks`, declined mid-output and finished by the fallback model | 200, a thinking block, the start of the JSON, a `fallback` block to `claude-opus-4-8`, then the rest of the JSON in a new text block, `end_turn` |
+| `stream_doc_build.sse` | `POST /v1/messages` with `stream: true`, plain markdown (the doc build) | 200, a thinking block, then a doc (`#` title, intro, two `##` sections, one with a `###`) in four text deltas that split a title and a heading mid-word, `end_turn` |
+| `stream_doc_build_fallback_mid_output.sse` | the same with `fallbacks`, declined mid-output and finished by the fallback model | 200, a thinking block, the doc up to mid-sentence, a `fallback` block to `claude-opus-4-8`, then the rest of the doc in a new text block, `end_turn` |
 
 The `.sse` files hold the raw event stream, byte for byte; `tests/claude_fakes.py`
 serves them with `content-type: text/event-stream`. Their events follow the API's
@@ -76,3 +78,12 @@ Then write the fixture by hand from `headers.txt` and `body.json`:
 
 The `anthropic-version` header matches what the pinned SDK sends
 (`anthropic._constants.ANTHROPIC_API_VERSION`).
+
+## Doc build fixtures (day 12)
+
+`stream_doc_build*.sse` are synthetic too, written in the API's documented
+streaming shape. Their deltas are cut mid-title and mid-heading so the tests
+check that sections come out the same however the text arrives. The mid-output
+fallback one continues the partial sentence, as the API does, so joining the
+text blocks gives the whole doc. `text_stream()` builds other one-off docs
+(no sections, `max_tokens`, oversized sections).
