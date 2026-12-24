@@ -45,6 +45,11 @@ export interface BuildCallbacks {
 
 const segment = encodeURIComponent;
 
+/** The build screen for a workspace (src/app/docs/new). */
+export function buildHref(workspaceId: string): string {
+  return `/docs/new?workspace=${segment(workspaceId)}`;
+}
+
 function parseJson(data: string): unknown {
   try {
     return JSON.parse(data);
