@@ -113,8 +113,9 @@ interface SectionState extends BuildSectionStart {
 
 type Phase = "idle" | "building" | "done";
 
-function sectionLabel(heading: string): string {
-  return heading.trim() || "Introduction";
+/** Only section 0 can be the intro; a later bare "##" section has no heading text. */
+function sectionLabel({ index, heading }: BuildSectionStart): string {
+  return heading.trim() || (index === 0 ? "Introduction" : "Untitled section");
 }
 
 function upsert(sections: SectionState[], next: SectionState): SectionState[] {
@@ -130,7 +131,7 @@ function statusText(
   if (phase === "done") return "Opening the doc…";
   if (phase !== "building") return "";
   const writing = sections.findLast((s) => s.markdown === null);
-  if (writing) return `Writing ${sectionLabel(writing.heading)}…`;
+  if (writing) return `Writing ${sectionLabel(writing)}…`;
   switch (progress?.step) {
     case "thinking":
       return "Thinking…";
@@ -221,6 +222,8 @@ function BuildForm({
       if (run.signal.aborted) return;
       setError(e);
       setPhase("idle");
+      // Nothing is being written any more: keep only the sections that finished.
+      setSections((now) => now.filter((s) => s.markdown !== null));
     }
   }
 
@@ -358,7 +361,7 @@ function BuildForm({
                 {sections.map((s) => (
                   <li key={s.index} className={s.markdown === null ? "text-body" : "text-fg"}>
                     {s.markdown !== null && <span aria-hidden="true">✓ </span>}
-                    <span className="[overflow-wrap:anywhere]">{sectionLabel(s.heading)}</span>
+                    <span className="[overflow-wrap:anywhere]">{sectionLabel(s)}</span>
                     {s.markdown === null ? (
                       <span className="text-muted"> · writing…</span>
                     ) : (

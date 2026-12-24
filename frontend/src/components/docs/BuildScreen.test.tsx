@@ -274,6 +274,49 @@ describe("BuildScreen", () => {
     );
   });
 
+  it("drops a section it hadn't finished when the build fails", async () => {
+    serveBuild(
+      sse("section", { index: 0, heading: "", markdown: "A guide." }) +
+        sse("section_start", { index: 1, heading: "CPU scheduling" }),
+    );
+    renderScreen();
+    await startBuild();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The build lost its connection before it finished. Try again.",
+    );
+    // Nothing is still being written, so no section says it is.
+    const list = screen.getByRole("list", { name: "Sections" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "✓ Introduction done",
+    ]);
+    expect(screen.queryByText(/writing…/)).toBeNull();
+  });
+
+  it("names a later section without heading text as untitled, not as the intro", async () => {
+    // The build route sends a bare "##" section with a body as a section with
+    // heading "" and no section_start; only index 0 is the intro.
+    const stream = manualBuild();
+    renderScreen();
+    await startBuild();
+
+    await stream.send(
+      sse("section", { index: 0, heading: "", markdown: "A guide." }) +
+        sse("section_start", { index: 1, heading: "Paging" }) +
+        sse("section", { index: 1, heading: "Paging", markdown: "## Paging\n\nPages." }) +
+        sse("section", { index: 2, heading: "", markdown: "##\n\nMore." }),
+    );
+
+    const list = await screen.findByRole("list", { name: "Sections" });
+    await waitFor(() =>
+      expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        "✓ Introduction done",
+        "✓ Paging done",
+        "✓ Untitled section done",
+      ]),
+    );
+  });
+
   it("clears the last build's sections and error when it starts again", async () => {
     serveBuild(
       sse("section_start", { index: 0, heading: "Old" }) +
