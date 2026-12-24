@@ -29,7 +29,9 @@ _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 # A closing sequence of #s, as in "## Heading ##".
 _CLOSING = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
-_MARKS = re.compile(r"[*_`]+")
+# Emphasis and code marks. An underscore inside a word isn't emphasis
+# (CommonMark), so "max_tokens" keeps its: the H1 becomes the stored title.
+_MARKS = re.compile(r"[*`]+|(?<!\w)_+|_+(?!\w)")
 
 
 @dataclass(frozen=True)

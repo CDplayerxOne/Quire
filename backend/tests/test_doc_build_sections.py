@@ -180,6 +180,21 @@ def test_heading_text_is_plain_and_cut_to_200() -> None:
     assert found[1].markdown.startswith("## " + long)
 
 
+@pytest.mark.parametrize(
+    ("line", "plain"),
+    [
+        # Underscores inside a word aren't emphasis (CommonMark), so they stay:
+        # the H1 becomes the stored title.
+        ("# The max_tokens setting", "The max_tokens setting"),
+        ("# snake_case_names in Python", "snake_case_names in Python"),
+        ("# Why _this_ matters", "Why this matters"),
+        ("# __Strong__ and *em*", "Strong and em"),
+    ],
+)
+def test_intraword_underscores_stay_in_the_title(line: str, plain: str) -> None:
+    assert feed_all([line + "\n\n## A\nText"])[0] == Title(plain)
+
+
 def test_an_indented_heading_line_still_splits() -> None:
     assert [s.heading for s in sections(feed_all(["## A\na\n   ## B\nb"]))] == ["A", "B"]
 
