@@ -732,8 +732,11 @@ PROMOTE_TARGET_GONE = (
 )
 
 # CommonMark's backslash escapes for every character that could start markup
-# here, so the question and answer show as the plain text Ask showed.
-_MARKDOWN_PUNCTUATION = re.compile(r"([\\`*_\[\]<>#!|&])")
+# here (GFM's ~ too), so the question and answer show as the plain text Ask showed.
+_MARKDOWN_PUNCTUATION = re.compile(r"([\\`*_\[\]<>#!|&~])")
+# What only makes markup at the start of a line: list items, setext headings
+# and rules (-, +, =), and ordered list items ("1." or "1)" then a space).
+_LINE_START = re.compile(r"^([-+=])|^(\d{1,9})([.)])(?=[ \t]|$)")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
@@ -746,11 +749,28 @@ def _literal(text: str) -> str:
     return _MARKDOWN_PUNCTUATION.sub(r"\\\1", text)
 
 
+def _literal_line(line: str) -> str:
+    return _LINE_START.sub(
+        lambda m: f"\\{m[1]}" if m[1] else f"{m[2]}\\{m[3]}", _literal(line), count=1
+    )
+
+
 def promoted_markdown(question: str, answer: str) -> str:
-    """An Ask answer as a quote block: the question in bold on one line, then the answer."""
+    """An Ask answer as a quote block: the question in bold on one line, then the answer.
+
+    Each answer line keeps its own line, as Ask shows it: two trailing spaces
+    make a hard break (a trailing backslash would join a bare URL that GFM
+    links). Other spaces around a line are dropped, so indenting can't turn it
+    into a code block.
+    """
     lines = [f"> **{_literal(_LINE_BREAK.sub(' ', question).strip())}**", ">"]
-    for line in _LINE_BREAK.split(answer.strip("\r\n")):
-        lines.append(f"> {_literal(line)}" if line.strip() else ">")
+    answer_lines = [line.strip(" \t") for line in _LINE_BREAK.split(answer.strip("\r\n"))]
+    for line, following in zip(answer_lines, [*answer_lines[1:], ""], strict=True):
+        if not line:
+            lines.append(">")
+            continue
+        hard_break = "  " if following else ""
+        lines.append(f"> {_literal_line(line)}{hard_break}")
     return "\n".join(lines)
 
 
