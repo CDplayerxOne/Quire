@@ -6,12 +6,20 @@ preview: the stored doc is the final text, split again, because a
 server-side fallback can continue the text after the deltas were read.
 
 The doc is written only when the build finishes, in one commit, so nothing
-partial is ever stored. Like Compose, the build reads only the picked
+partial is ever stored.
+
+Claude ends each section with a `[sources: c1, c4]` line. Those lines become
+the block's sources (the chunks it draws on, SPEC §10) and are taken out of
+the markdown, in the preview as well as the stored doc. Refs Claude wasn't
+given are dropped.
+
+Like Compose, the build reads only the picked
 sources, sent whole: no search, so nothing here settles the search scope
 (SPEC §10, open). The brief and the sources used aren't recorded yet.
 """
 
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -22,11 +30,19 @@ from sqlmodel import Session, select
 from ..db.database import engine
 from ..db.models import Workspace
 from ..schemas.doc_build import DocBuildRequest
-from ..schemas.docs import MAX_BLOCKS, MAX_MARKDOWN, MAX_TITLE, DocCreate, DocRead, TextBlock
+from ..schemas.docs import (
+    MAX_BLOCKS,
+    MAX_MARKDOWN,
+    MAX_TITLE,
+    BlockSource,
+    DocCreate,
+    DocRead,
+    TextBlock,
+)
 from . import api_keys, claude, compose, compose_prompt, doc_build_prompt, docs
 from .api_keys import KeyBox
 from .claude import ClaudeClientFactory, ClaudeError
-from .doc_build_sections import Event, SectionSplitter, Title, split
+from .doc_build_sections import Event, Section, SectionSplitter, SectionStart, Title, split
 
 logger = logging.getLogger(__name__)
 
@@ -85,14 +101,70 @@ def prepare(
     )
 
 
-def _blocks(text: str) -> tuple[str | None, list[TextBlock]]:
+_MARKER = re.compile(r"^\[sources:\s*(c\d+(?:\s*,\s*c\d+)*)?\s*\]$")
+_REF = re.compile(r"c\d+")
+# As in doc_build_sections: up to three spaces of indent, three or more marks.
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def _closes(line: str, fence: str) -> bool:
+    stripped = line.strip()
+    return (
+        len(line) - len(line.lstrip(" ")) <= 3
+        and len(stripped) >= len(fence)
+        and set(stripped) == {fence[0]}
+    )
+
+
+def _without_markers(markdown: str) -> tuple[str, list[str]]:
+    """The markdown without its marker lines (outside fences), trimmed, and their refs."""
+    kept: list[str] = []
+    refs: list[str] = []
+    fence: str | None = None
+    for line in markdown.split("\n"):
+        if fence is not None:
+            if _closes(line, fence):
+                fence = None
+        elif opened := _FENCE.match(line):
+            fence = opened.group(1)
+        elif marker := _MARKER.match(line.strip()):
+            refs += _REF.findall(marker.group(1) or "")
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip(), refs
+
+
+def take_sources(
+    markdown: str, chunk_refs: dict[str, compose_prompt.ChunkRef]
+) -> tuple[str, list[BlockSource]]:
+    """A section's markdown without its `[sources: ...]` lines, and the chunks they name.
+
+    Only lines that are exactly a marker, outside ``` and ~~~ fences, count.
+    The refs of all of them are joined in order; unknown ones are dropped.
+    """
+    kept, refs = _without_markers(markdown)
+    sources, unknown = compose.block_sources(refs, chunk_refs)
+    if unknown:
+        logger.info("The doc build dropped %d unknown chunk refs", unknown)
+    return kept, sources
+
+
+def _blocks(
+    text: str, chunk_refs: dict[str, compose_prompt.ChunkRef]
+) -> tuple[str | None, list[TextBlock]]:
     """The H1 and one text block per section, or BUILD_UNUSABLE if they can't be a doc."""
-    h1, sections = split(text)
+    h1, split_sections = split(text)
+    sections = [take_sources(section.markdown, chunk_refs) for section in split_sections]
+    # A section that was only a sources line is no section.
+    sections = [(markdown, sources) for markdown, sources in sections if markdown]
     if not sections or len(sections) > MAX_BLOCKS:
         logger.warning("The doc build got %d sections", len(sections))
         raise ClaudeError(claude.BUILD_UNUSABLE)
     try:
-        blocks = [TextBlock(type="text", markdown=section.markdown) for section in sections]
+        blocks = [
+            TextBlock(type="text", markdown=markdown, sources=sources)
+            for markdown, sources in sections
+        ]
     except ValidationError:
         # The class only: the error quotes the section.
         logger.warning("A built section isn't a valid block (over %d characters?)", MAX_MARKDOWN)
@@ -121,12 +193,29 @@ def build(make_client: ClaudeClientFactory, prepared: Prepared, put: Progress) -
     while Claude wrote. On any of them nothing is stored.
     """
     splitter = SectionSplitter()
+    # The splitter's section index -> the preview's. A section that was only a
+    # sources line is dropped, so the preview numbers sections as the stored doc.
+    shown: dict[int, int] = {}
+
+    def renumbered(event: Event) -> Event | None:
+        if isinstance(event, SectionStart):
+            index = shown.setdefault(event.index, len(shown))
+            return SectionStart(index, event.heading)
+        if isinstance(event, Section):
+            markdown, _ = _without_markers(event.markdown)
+            if not markdown:
+                return None
+            index = shown.setdefault(event.index, len(shown))
+            return Section(index, event.heading, markdown)
+        return event
 
     def report(events: list[Event]) -> None:
         for event in events:
             # A title the user gave is the doc's title, not the model's H1.
-            if not (isinstance(event, Title) and prepared.title is not None):
-                put(event)
+            if isinstance(event, Title) and prepared.title is not None:
+                continue
+            if (shown_event := renumbered(event)) is not None:
+                put(shown_event)
 
     def on_event(kind: str, text: str | None) -> None:
         if kind == "text":
@@ -143,6 +232,6 @@ def build(make_client: ClaudeClientFactory, prepared: Prepared, put: Progress) -
         on_event=on_event,
     )
     report(splitter.finish())
-    h1, blocks = _blocks(built.text)
+    h1, blocks = _blocks(built.text, prepared.chunk_refs)
     title = prepared.title or (h1 or "").strip()[:MAX_TITLE].strip() or UNTITLED
     return _store(prepared, title, blocks)
