@@ -194,7 +194,7 @@ def text_stream(
 
 
 def blocks_stream(
-    *blocks: tuple[str, ...] | tuple[str, list[str]],
+    *blocks: tuple[Any, ...],
     stop_reason: str = "end_turn",
     model: str = "claude-opus-5-5",
 ) -> httpx2.Response:
@@ -202,7 +202,9 @@ def blocks_stream(
 
     Each block is `("thinking",)`, `("text", [delta, ...])` (one text_delta
     per item, so a test can choose where the deltas split) or
-    `("fallback", from_model, to_model)`, which marks a mid-output fallback.
+    `("fallback", from_model, to_model)`, which marks a mid-output fallback, or
+    `("cited", text, document_index, start_block_index, end_block_index)`, a text
+    block citing that range of one document, as Ask's answers do.
     """
     usage = {"input_tokens": 42, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
     message = {
@@ -227,6 +229,20 @@ def blocks_stream(
         elif kind == "text":
             start = {"type": "text", "text": ""}
             deltas = [{"type": "text_delta", "text": text} for text in block[1]]
+        elif kind == "cited":
+            start = {"type": "text", "text": ""}
+            citation = {
+                "type": "content_block_location",
+                "cited_text": "(the model's own copy of the passage)",
+                "document_index": block[2],
+                "document_title": "Any title",
+                "start_block_index": block[3],
+                "end_block_index": block[4],
+            }
+            deltas = [
+                {"type": "text_delta", "text": block[1]},
+                {"type": "citations_delta", "citation": citation},
+            ]
         elif kind == "fallback":
             start = {
                 "type": "fallback",

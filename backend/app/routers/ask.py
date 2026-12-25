@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Iterator
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
@@ -17,12 +18,15 @@ from ..schemas.ask import AskRequest
 from ..services import ask, ask_events, compose
 from ..services.api_keys import KeyBox, KeyNotSavedError, UndecryptableKeyError, get_key_box
 from ..services.claude import ClaudeClientFactory, get_claude_client_factory
+from ..services.stacks_index import get_embedding_transport
 from ..services.workspace_access import DocNotFoundError, StacksSourceNotFoundError, owned_doc
 from .compose import DOC_NOT_FOUND, NO_KEY_DETAIL
 
 router = APIRouter(tags=["ask"])
 
 UserId = Annotated[int, Depends(get_current_user_id)]
+# Voyage's transport, for Stacks search; tests replace it.
+EmbeddingTransport = Annotated[httpx.BaseTransport | None, Depends(get_embedding_transport)]
 
 _ASK_ERRORS = (
     DocNotFoundError,
@@ -89,11 +93,12 @@ def stream_answer(
     user_id: UserId,
     box: Annotated[KeyBox, Depends(get_key_box)],
     make_client: Annotated[ClaudeClientFactory, Depends(get_claude_client_factory)],
+    transport: EmbeddingTransport,
 ) -> StreamingResponse:
     """Ask as server-sent events: checks fail as plain HTTP, then progress, text and the answer."""
     try:
         doc, workspace = owned_doc(session, user_id, doc_id)
-        prepared = ask.prepare(session, box, user_id, doc, workspace, body)
+        prepared = ask.prepare(session, box, user_id, doc, workspace, body, transport)
     except _ASK_ERRORS as error:
         raise _ask_http_error(error) from None
     # The request's session would otherwise hold a pooled connection for the
