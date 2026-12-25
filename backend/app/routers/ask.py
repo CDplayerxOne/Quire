@@ -1,6 +1,7 @@
 """Ask: answer questions about a doc in a temporary margin thread (SPEC §3).
 
-Read-only: nothing is stored. Logic lives in app/services/ask.py.
+Read-only: nothing is stored. Logic lives in app/services/ask.py. Promote is
+the one write: it proposes an answer as a Compose change (app/services/compose.py).
 """
 
 import uuid
@@ -13,7 +14,8 @@ from starlette.types import Receive, Scope, Send
 
 from ..auth import get_current_user_id
 from ..db.database import SessionDep
-from ..schemas.ask import AskRequest
+from ..schemas.ask import AskRequest, PromoteRequest
+from ..schemas.compose import ComposeResponse
 from ..services import ask, ask_events, compose
 from ..services.api_keys import KeyBox, KeyNotSavedError, UndecryptableKeyError, get_key_box
 from ..services.claude import ClaudeClientFactory, get_claude_client_factory
@@ -104,3 +106,21 @@ def stream_answer(
         media_type="text/event-stream",
         headers={"cache-control": "no-store", "x-accel-buffering": "no"},
     )
+
+
+@router.post(
+    "/docs/{doc_id}/ask/promote",
+    response_model=ComposeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def promote_answer(
+    doc_id: uuid.UUID, body: PromoteRequest, session: SessionDep, user_id: UserId
+) -> ComposeResponse:
+    """Propose an answer as a new quote block in the doc, reviewed like any Compose change."""
+    try:
+        doc, workspace = owned_doc(session, user_id, doc_id)
+        return compose.promote(session, user_id, doc, workspace, body)
+    except DocNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, DOC_NOT_FOUND) from None
+    except compose.PromoteTargetGoneError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None

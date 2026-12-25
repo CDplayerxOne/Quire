@@ -102,3 +102,41 @@ class AskAnswer(BaseModel):
     citations: list[AskCitation]
     # The model that wrote the answer (a server-side fallback may have).
     model: str
+
+
+MAX_PROMOTE_CITATIONS = 50
+MAX_PROMOTE_CHUNKS = 20
+
+
+def _promoted_answer_has_text(value: str) -> str:
+    if not value.strip():
+        raise ValueError("This answer is empty. Ask again, then promote the new answer.")
+    return value
+
+
+class PromoteCitation(_Strict):
+    """A source the answer cites, and which of its chunks."""
+
+    source_id: uuid.UUID
+    chunk_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_PROMOTE_CHUNKS)
+
+
+class PromoteRequest(_Strict):
+    """An Ask answer to put into the doc as a proposed change.
+
+    The client sends the answer as it was shown: its segments joined, and its
+    citations. Citations are checked against Stacks; the text isn't, so it's
+    quoted as the user's own, never trusted as markdown.
+    """
+
+    question: Prompt
+    answer: Annotated[
+        Text,
+        Field(min_length=1, max_length=MAX_ANSWER),
+        AfterValidator(_promoted_answer_has_text),
+    ]
+    citations: list[PromoteCitation] = Field(default_factory=list, max_length=MAX_PROMOTE_CITATIONS)
+    # The block the thread was about; None puts the answer at the top.
+    after_block_id: uuid.UUID | None = None
+    # The model that wrote the answer, as AskAnswer.model gave it.
+    model: str = Field(pattern=r"^claude-[a-z0-9-]{1,57}$")

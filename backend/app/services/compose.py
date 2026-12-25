@@ -20,6 +20,7 @@ new blocks, its history entry and the change's new status are one commit.
 """
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
@@ -37,6 +38,7 @@ from ..db.models import (
     StacksSource,
     Workspace,
 )
+from ..schemas.ask import PromoteCitation, PromoteRequest
 from ..schemas.compose import (
     AcceptResponse,
     ChangePayload,
@@ -50,7 +52,7 @@ from ..schemas.compose import (
     ProposedChangeRead,
     Summary,
 )
-from ..schemas.docs import Blocks, TextBlock
+from ..schemas.docs import MAX_BLOCK_SOURCES, Blocks, BlockSource, TextBlock
 from . import api_keys, claude, compose_prompt, docs
 from .anchors import AnchorRangeError, anchor_at, reanchor
 from .api_keys import KeyBox
@@ -628,3 +630,138 @@ def reject(session: Session, change: ProposedChange, doc: Doc) -> ProposedChange
     session.commit()
     session.refresh(change)
     return _decided_read(session, change, doc)
+
+
+PROMOTED_SUMMARY = "Promoted from Ask"
+PROMOTED_MESSAGE = "Promoted from Ask. Accept or reject it in the doc."
+PROMOTE_TARGET_GONE = (
+    "The text this answer was about isn't in this doc any more. Reload the doc, then ask again."
+)
+
+# CommonMark's backslash escapes for every character that could start markup
+# here, so the question and answer show as the plain text Ask showed.
+_MARKDOWN_PUNCTUATION = re.compile(r"([\\`*_\[\]<>#!|&])")
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
+class PromoteTargetGoneError(Exception):
+    def __init__(self) -> None:
+        super().__init__(PROMOTE_TARGET_GONE)
+
+
+def _literal(text: str) -> str:
+    return _MARKDOWN_PUNCTUATION.sub(r"\\\1", text)
+
+
+def promoted_markdown(question: str, answer: str) -> str:
+    """An Ask answer as a quote block: the question in bold on one line, then the answer."""
+    lines = [f"> **{_literal(_LINE_BREAK.sub(' ', question).strip())}**", ">"]
+    for line in _LINE_BREAK.split(answer.strip("\r\n")):
+        lines.append(f"> {_literal(line)}" if line.strip() else ">")
+    return "\n".join(lines)
+
+
+def _cited_chunks(
+    session: Session, workspace_id: int, citations: list[PromoteCitation]
+) -> tuple[list[BlockSource], list[dict[str, str]]]:
+    """The cited chunks that are really in the named source in this workspace.
+
+    Anything else is dropped: the client's citations are only claims. Returns
+    the block's sources (first MAX_BLOCK_SOURCES, each chunk once, in citation
+    order) and the cited sources' ids and hashes, sorted by id.
+    """
+    wanted = {chunk_id for citation in citations for chunk_id in citation.chunk_ids}
+    if not wanted:
+        return [], []
+    rows = session.exec(
+        select(StacksChunk, StacksSource)
+        .join(StacksSource, StacksSource.id == StacksChunk.source_id)  # type: ignore[arg-type]
+        .where(
+            col(StacksChunk.public_id).in_(wanted),
+            StacksSource.workspace_id == workspace_id,
+        )
+    ).all()
+    found = {chunk.public_id: (chunk, source) for chunk, source in rows}
+    block_sources: list[BlockSource] = []
+    cited: dict[str, str] = {}
+    seen: set[uuid.UUID] = set()
+    dropped = 0
+    for citation in citations:
+        for chunk_id in citation.chunk_ids:
+            row = found.get(chunk_id)
+            if row is None or row[1].public_id != citation.source_id:
+                dropped += 1
+                continue
+            chunk, source = row
+            if chunk_id in seen or len(block_sources) == MAX_BLOCK_SOURCES:
+                continue
+            seen.add(chunk_id)
+            block_sources.append(
+                BlockSource(
+                    chunk_id=chunk_id, source_id=source.public_id, content_hash=chunk.content_hash
+                )
+            )
+            cited[str(source.public_id)] = source.content_hash
+    if dropped:
+        logger.info("Promote dropped %d cited chunks", dropped)
+    return block_sources, [{"id": key, "content_hash": cited[key]} for key in sorted(cited)]
+
+
+def promote(
+    session: Session, user_id: int, doc: Doc, workspace: Workspace, body: PromoteRequest
+) -> ComposeResponse:
+    """Propose an Ask answer as one new quote block, in a new Compose session.
+
+    No Claude call and no key: the answer already exists. The doc changes only
+    when the change is accepted, which records the question as its prompt.
+    Raises PromoteTargetGoneError if `after_block_id` isn't a block of the doc,
+    or DocNotFoundError if the doc was deleted meanwhile.
+    """
+    assert doc.id is not None and workspace.id is not None
+    doc_id, doc_public_id, revision = doc.id, doc.public_id, doc.revision
+    if body.after_block_id is not None and str(body.after_block_id) not in {
+        block["id"] for block in doc.blocks
+    }:
+        session.rollback()
+        raise PromoteTargetGoneError
+    block_sources, cited = _cited_chunks(session, workspace.id, body.citations)
+    block = TextBlock(
+        id=uuid.uuid4(),
+        type="text",
+        markdown=promoted_markdown(body.question, body.answer),
+        sources=block_sources,
+    )
+    payload = InsertBlock(after_block_id=body.after_block_id, block=block)
+
+    # FOR SHARE: the doc can't be deleted while its change is written.
+    if (
+        session.exec(select(Doc.id).where(Doc.id == doc_id).with_for_update(read=True)).first()
+        is None
+    ):
+        session.rollback()
+        raise DocNotFoundError
+    compose_session = ComposeSession(workspace_id=workspace.id, doc_id=doc_id, user_id=user_id)
+    session.add(compose_session)
+    session.flush()
+    assert compose_session.id is not None
+    change = ProposedChange(
+        session_id=compose_session.id,
+        doc_id=doc_id,
+        position=0,
+        kind=payload.kind,
+        change=payload.model_dump(mode="json"),
+        summary=PROMOTED_SUMMARY,
+        prompt=body.question,
+        model=body.model[:64],
+        sources=cited,
+        base_revision=revision,
+    )
+    session.add(change)
+    session.commit()
+    session.refresh(compose_session)
+    session.refresh(change)
+    return ComposeResponse(
+        session=_session_read(compose_session, doc_public_id),
+        message=PROMOTED_MESSAGE,
+        changes=[_change_read(change, compose_session.public_id, doc_public_id)],
+    )
