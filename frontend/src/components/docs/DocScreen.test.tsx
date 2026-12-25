@@ -1204,7 +1204,7 @@ describe("DocScreen, Ask", () => {
     expect(toggle).toHaveAttribute("aria-controls", "ask-panel");
     // Wide screens only, like Compose: the 320px column needs the room.
     expect(toggle).toHaveClass("max-lg:hidden");
-    // It sits before Edit (DESIGN.md, Top bar: the Lens slot).
+    // It sits before Edit, after Lens (DESIGN.md, Top bar).
     const buttons = within(banner()).getAllByRole("button");
     expect(buttons.indexOf(toggle)).toBeLessThan(
       buttons.indexOf(within(banner()).getByRole("button", { name: "Edit" })),
@@ -1354,5 +1354,253 @@ describe("DocScreen, Ask", () => {
     ]);
     // display: contents keeps the article's flex gap between the blocks themselves.
     for (const wrapper of wrappers) expect(wrapper).toHaveClass("contents");
+  });
+});
+
+describe("DocScreen, Lens", () => {
+  const HASH_A = "a".repeat(64);
+  const HASH_B = "b".repeat(64);
+  const HASH_OLD = "0".repeat(64);
+
+  const LENS_DOC: Doc = {
+    ...DOC,
+    blocks: [
+      {
+        id: "b1",
+        type: "text",
+        markdown: "Pages map to frames.",
+        sources: [{ chunk_id: "k1", source_id: "s1", content_hash: HASH_A }],
+      },
+      {
+        id: "b2",
+        type: "text",
+        markdown: "Swapping moves pages to disk.",
+        sources: [{ chunk_id: "k9", source_id: "s2", content_hash: HASH_OLD }],
+      },
+      {
+        id: "b3",
+        type: "text",
+        markdown: "The TLB caches translations.",
+        sources: [{ chunk_id: "k5", source_id: "s3", content_hash: HASH_A }],
+      },
+      { id: "b4", type: "text", markdown: "Written by hand." },
+    ],
+  };
+
+  function sourceJson(id: string, title: string, text: string, chunkId: string, hash: string) {
+    return {
+      id,
+      workspace_id: "w2",
+      kind: "text",
+      title,
+      text,
+      chunk_count: 1,
+      created_at: "2026-12-20T10:00:00Z",
+      updated_at: "2026-12-20T10:00:00Z",
+      chunks: [{ id: chunkId, position: 0, start: 0, end: Array.from(text).length, content_hash: hash }],
+    };
+  }
+
+  /** Serves the doc and its sources; returns the source ids fetched, in order. */
+  function serveLens(doc: Doc = LENS_DOC) {
+    const fetched: string[] = [];
+    serve(doc);
+    server.use(
+      http.get("*/api/backend/stacks/:id", ({ params }) => {
+        const id = String(params.id);
+        fetched.push(id);
+        switch (id) {
+          case "s1":
+            return HttpResponse.json(
+              sourceJson("s1", "Lecture 7 slides", "Pages map to frames.", "k1", HASH_A),
+            );
+          case "s2":
+            return HttpResponse.json(
+              sourceJson("s2", "Textbook ch. 9", "Swapping writes pages out.", "k9", HASH_B),
+            );
+          default:
+            return HttpResponse.json({ detail: "Source not found" }, { status: 404 });
+        }
+      }),
+    );
+    return fetched;
+  }
+
+  const banner = () => screen.getByRole("banner");
+  const lensToggle = () => within(banner()).getByRole("button", { name: "Lens" });
+  const blockOf = (id: string) =>
+    screen.getByRole("article").querySelector<HTMLElement>(`[data-block-id="${id}"]`)!;
+
+  async function openLens(doc?: Doc) {
+    const fetched = serveLens(doc);
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(lensToggle());
+    return fetched;
+  }
+
+  it("Lens is a pressed toggle in read mode only, before Ask", async () => {
+    serveLens();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+
+    const toggle = lensToggle();
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    // Every width: Lens needs no side column.
+    expect(toggle).not.toHaveClass("max-lg:hidden");
+    expect(toggle).not.toHaveClass("max-sm:hidden");
+    const buttons = within(banner()).getAllByRole("button");
+    expect(buttons.indexOf(toggle)).toBeLessThan(
+      buttons.indexOf(within(banner()).getByRole("button", { name: "Ask" })),
+    );
+
+    await userEvent.click(toggle);
+    expect(lensToggle()).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(lensToggle());
+    expect(lensToggle()).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(within(banner()).queryByRole("button", { name: "Lens" })).not.toBeInTheDocument();
+  });
+
+  it("Lens fetches sources only when on", async () => {
+    const fetched = serveLens();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    // Give any eager fetch the chance to happen.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(fetched).toEqual([]);
+
+    await userEvent.click(lensToggle());
+    await waitFor(() => expect([...fetched].sort()).toEqual(["s1", "s2", "s3"]));
+  });
+
+  it("grounded blocks show numbered sources that open the passage", async () => {
+    await openLens();
+    const block = blockOf("b1");
+    const citation = await within(block).findByRole("button", {
+      name: "Source 1: Lecture 7 slides",
+    });
+    expect(within(block).getByText("Sources")).toBeInTheDocument();
+    // The trace mark: the block's text gets the dotted underline.
+    expect(within(block).getByText("Pages map to frames.", { selector: "p" }).parentElement).toHaveClass(
+      "decoration-dotted",
+    );
+
+    await userEvent.click(citation);
+    expect(within(block).getByRole("link", { name: "Open in Stacks" })).toHaveAttribute(
+      "href",
+      "/stacks/s1?chunks=k1",
+    );
+    // A block that isn't traced gets nothing.
+    expect(within(blockOf("b4")).queryByText("Sources")).not.toBeInTheDocument();
+    expect(within(blockOf("b4")).getByText("Written by hand.").parentElement).not.toHaveClass(
+      "decoration-dotted",
+    );
+  });
+
+  it("a stale block says so and links to what changed", async () => {
+    await openLens();
+    const block = blockOf("b2");
+    expect(
+      await within(block).findByText("A source this came from has changed since it was written."),
+    ).toBeInTheDocument();
+    expect(within(block).getByRole("link", { name: "See what changed" })).toHaveAttribute(
+      "href",
+      "/stacks/s2?chunks=k9",
+    );
+    // Its only chunk changed, so nothing is left to cite.
+    expect(within(block).queryByRole("button", { name: /^Source / })).not.toBeInTheDocument();
+  });
+
+  it("a removed source says so without a link", async () => {
+    await openLens();
+    const block = blockOf("b3");
+    expect(
+      await within(block).findByText("A source this came from was removed from Stacks."),
+    ).toBeInTheDocument();
+    expect(within(block).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("says when a source couldn't be checked", async () => {
+    serve(LENS_DOC);
+    server.use(
+      http.get("*/api/backend/stacks/:id", () => HttpResponse.json({}, { status: 500 })),
+    );
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(lensToggle());
+    expect(
+      await within(blockOf("b1")).findByText("Couldn't check this block's sources."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/has changed since/)).not.toBeInTheDocument();
+  });
+
+  it("nothing traced says so", async () => {
+    const fetched = await openLens(DOC);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Nothing in this doc is traced to Stacks yet.",
+    );
+    expect(fetched).toEqual([]);
+  });
+
+  it("checking status", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    serve(LENS_DOC);
+    server.use(
+      http.get("*/api/backend/stacks/:id", async () => {
+        await held;
+        return HttpResponse.json({ detail: "Source not found" }, { status: 404 });
+      }),
+    );
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(lensToggle());
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Checking sources…");
+    release();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(""));
+    expect(screen.getAllByText("A source this came from was removed from Stacks.")).toHaveLength(3);
+  });
+
+  it("Lens off renders exactly as before", async () => {
+    serveLens();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    const article = screen.getByRole("article");
+    const before = article.innerHTML;
+    expect(screen.queryByText("Sources")).not.toBeInTheDocument();
+
+    await userEvent.click(lensToggle());
+    await within(blockOf("b1")).findByRole("button", { name: "Source 1: Lecture 7 slides" });
+    await userEvent.click(lensToggle());
+    expect(screen.getByRole("article").innerHTML).toBe(before);
+  });
+
+  it("saving an edit keeps sources", async () => {
+    const bodies: Patch[] = [];
+    serveLens();
+    server.use(
+      http.patch(`*/api/backend/docs/${DOC_ID}`, async ({ request }) => {
+        const body = (await request.json()) as Patch;
+        bodies.push(body);
+        return HttpResponse.json({ ...LENS_DOC, blocks: body.blocks, revision: 4 });
+      }),
+    );
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.clear(firstBlock());
+    await userEvent.type(firstBlock(), "Pages map to page frames.");
+    await userEvent.click(saveButton());
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].blocks).toEqual([
+      { ...LENS_DOC.blocks[0], markdown: "Pages map to page frames." },
+      LENS_DOC.blocks[1],
+      LENS_DOC.blocks[2],
+      LENS_DOC.blocks[3],
+    ]);
   });
 });

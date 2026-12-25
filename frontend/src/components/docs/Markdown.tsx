@@ -95,9 +95,9 @@ const components: Components = {
   strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
 };
 
-export function Markdown({ children }: { children: string }) {
+export function Markdown({ children, className }: { children: string; className?: string }) {
   return (
-    <div className="text-[16.5px] leading-[1.7] text-body sm:text-[17.5px]">
+    <div className={cn("text-[16.5px] leading-[1.7] text-body sm:text-[17.5px]", className)}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
         {children}
       </ReactMarkdown>
