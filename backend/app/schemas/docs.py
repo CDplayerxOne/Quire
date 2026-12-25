@@ -3,6 +3,8 @@
 Blocks keep their `id` across edits. Anchors (threads, citations, diffs) will
 point at a block id plus a range of its markdown, so a block's id must never
 change while it exists. Nothing stores anchors yet.
+
+Text blocks may carry the Stacks chunks they came from (SPEC §10, block sources).
 """
 
 import uuid
@@ -25,6 +27,7 @@ MAX_BLOCKS = 1_000
 MAX_MARKDOWN = 200_000
 MAX_TITLE = 200
 MAX_SRC = 2_048
+MAX_BLOCK_SOURCES = 32
 
 NUL_MESSAGE = "Text can't contain NUL characters (U+0000). Remove them and try again."
 
@@ -61,12 +64,42 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+class BlockSource(_Strict):
+    """A Stacks chunk a block's text came from.
+
+    `content_hash` is the chunk's hash when the text was written, so Lens can
+    tell whether the source has changed since (SPEC §10, Staleness).
+    """
+
+    chunk_id: uuid.UUID
+    source_id: uuid.UUID
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def _unique_chunks(sources: list[BlockSource]) -> list[BlockSource]:
+    ids = [item.chunk_id for item in sources]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Each of a block's sources needs its own chunk. Two share one.")
+    return sources
+
+
+BlockSources = Annotated[
+    list[BlockSource], Field(max_length=MAX_BLOCK_SOURCES), AfterValidator(_unique_chunks)
+]
+
+
+def _empty(value: list[BlockSource]) -> bool:
+    return not value
+
+
 class TextBlock(_Strict):
     """One flowing chunk of markdown, not one paragraph."""
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4)
     type: Literal["text"]
     markdown: Text = Field(default="", max_length=MAX_MARKDOWN)
+    # Left out when empty, so a block without sources reads exactly as before.
+    sources: BlockSources = Field(default_factory=list, exclude_if=_empty)
 
 
 HttpsUrl = Annotated[
