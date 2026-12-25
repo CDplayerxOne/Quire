@@ -782,7 +782,7 @@ function LensBlock({ block, lens }: { block: Block; lens: BlockLens }) {
       <ReadBlock block={block} traced />
       {citations.length > 0 && (
         <p className="text-xs text-muted">
-          Sources{" "}
+          <span>Sources</span>{" "}
           {citations.map((citation, i) => (
             <Citation key={citation.source_id} n={i + 1} citation={citation} />
           ))}
