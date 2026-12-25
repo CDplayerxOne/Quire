@@ -81,6 +81,15 @@ def later(a: str, b: str) -> bool:
     return datetime.fromisoformat(a) > datetime.fromisoformat(b)
 
 
+INDEX_FIELDS = ("index_status", "index_error", "indexed_at")
+
+
+def without_index(source: dict[str, Any]) -> dict[str, Any]:
+    """A source minus its index status, which a background task changes after
+    the request that added it returns (tests/test_stacks_index.py covers it)."""
+    return {name: value for name, value in source.items() if name not in INDEX_FIELDS}
+
+
 def chunk_ids(source: dict[str, Any]) -> dict[str, str]:
     """Chunk id by content hash."""
     return {chunk["content_hash"]: chunk["id"] for chunk in source["chunks"]}
@@ -93,7 +102,8 @@ def test_add_then_read_a_text_source(ada: Person) -> None:
     fetched = ada.request("GET", f"/stacks/{created['id']}")
 
     assert fetched.status_code == 200
-    assert fetched.json() == created
+    assert without_index(fetched.json()) == without_index(created)
+    assert created["index_status"] == "pending"
     assert created["kind"] == "text"
     assert created["title"] == "Field notes"
     assert created["workspace_id"] == workspace
@@ -129,6 +139,9 @@ def test_list_shows_summaries_newest_first(ada: Person) -> None:
         "chunk_count",
         "created_at",
         "updated_at",
+        "index_status",
+        "index_error",
+        "indexed_at",
     }
     assert body[1]["chunk_count"] == 1
 
@@ -220,7 +233,7 @@ def test_patch_with_same_text_keeps_every_chunk_id_and_hash(ada: Person) -> None
     patched = ada.request("PATCH", f"/stacks/{source['id']}", {"text": LONG_TEXT + "\r\n"})
 
     assert patched.status_code == 200
-    assert patched.json() == source
+    assert without_index(patched.json()) == without_index(source)
 
 
 def test_patch_keeps_ids_of_unchanged_chunks_and_replaces_the_rest(ada: Person) -> None:
@@ -305,7 +318,7 @@ def test_another_users_source_and_workspace_are_not_found(ada: Person, bob: Pers
         assert response.status_code == 404, (method, response.text)
         assert response.json() == {"detail": "Workspace not found"}
 
-    assert ada.request("GET", path).json() == source
+    assert without_index(ada.request("GET", path).json()) == without_index(source)
 
 
 def test_unknown_ids_are_not_found(ada: Person) -> None:

@@ -3,9 +3,22 @@ from datetime import datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Index, Relationship, SQLModel
+
+from ..services.stacks_embeddings import DIMENSIONS
 
 
 class UserBase(SQLModel):
@@ -201,6 +214,10 @@ class StacksSource(SQLModel, table=True):
     __tablename__ = "stacks_source"  # type: ignore[assignment]
     __table_args__ = (
         Index("ix_stacks_source_workspace_id_updated_at", "workspace_id", "updated_at"),
+        CheckConstraint(
+            "index_status IN ('pending', 'indexed', 'failed')",
+            name="ck_stacks_source_index_status",
+        ),
     )
 
     id: int | None = Field(default=None, primary_key=True)
@@ -223,6 +240,16 @@ class StacksSource(SQLModel, table=True):
         default=None,
         sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()),
     )
+    # Search readiness (app/services/stacks_index.py): pending, indexed or failed.
+    index_status: str = Field(
+        default="pending",
+        sa_column=Column(String, nullable=False, server_default="pending"),
+    )
+    # Fixed, user-facing copy for failed; never an exception or provider text.
+    index_error: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    indexed_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
 
 
 class StacksChunk(SQLModel, table=True):
@@ -235,6 +262,12 @@ class StacksChunk(SQLModel, table=True):
     __tablename__ = "stacks_chunk"  # type: ignore[assignment]
     __table_args__ = (
         UniqueConstraint("source_id", "position", name="uq_stacks_chunk_source_id_position"),
+        Index(
+            "ix_stacks_chunk_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
     )
 
     id: int | None = Field(default=None, primary_key=True)
@@ -252,3 +285,9 @@ class StacksChunk(SQLModel, table=True):
     end: int
     text: str = Field(sa_column=Column(Text, nullable=False))
     content_hash: str = Field(max_length=64, index=True)
+    # Null until indexed. A vector only counts for search if embedding_model is
+    # the current model (app/services/stacks_embeddings.py); others are redone.
+    embedding: list[float] | None = Field(
+        default=None, sa_column=Column(Vector(DIMENSIONS), nullable=True)
+    )
+    embedding_model: str | None = Field(default=None, max_length=64)

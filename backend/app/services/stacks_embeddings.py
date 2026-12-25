@@ -19,6 +19,10 @@ class EmbeddingError(RuntimeError):
     """Safe to display: never include the source text, provider body or API key."""
 
 
+class EmbeddingsNotConfigured(EmbeddingError):
+    """This server has no usable VOYAGE_API_KEY; nothing was sent."""
+
+
 def embed(
     texts: list[str],
     *,
@@ -40,7 +44,7 @@ def embed(
         raise ValueError("Each text must contain valid Unicode and 1–2000 nonblank characters.")
     key = os.getenv("VOYAGE_API_KEY", "")
     if not key or not all("!" <= c <= "~" for c in key):
-        raise EmbeddingError("Set a valid VOYAGE_API_KEY for Stacks embeddings.")
+        raise EmbeddingsNotConfigured("Set a valid VOYAGE_API_KEY for Stacks embeddings.")
 
     try:
         with httpx.Client(transport=transport, timeout=httpx.Timeout(30, connect=5)) as client:
