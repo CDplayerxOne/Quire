@@ -82,7 +82,7 @@ test.describe("Lens", () => {
     await lensToggle(page).click();
     await expect(lensToggle(page)).toHaveAttribute("aria-pressed", "true");
 
-    const grounded = page.locator('[data-block-id="b1"]');
+    const grounded = page.locator('[data-lens-block="b1"]');
     const text = grounded.getByText("Pages map to frames, so each process");
     await expect(text).toBeVisible();
     // The trace mark: a dotted underline on the block's text.
@@ -105,7 +105,7 @@ test.describe("Lens", () => {
       "/stacks/s1?chunks=k1",
     );
 
-    const stale = page.locator('[data-block-id="b2"]');
+    const stale = page.locator('[data-lens-block="b2"]');
     await expect(
       stale.getByText("A source this came from has changed since it was written."),
     ).toBeVisible();

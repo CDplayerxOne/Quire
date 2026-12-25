@@ -727,20 +727,32 @@ function DocArticle({
       ) : (
         doc.blocks.map((block) => (
           <Fragment key={block.id}>
-            {/* display: contents, so the article's gap and the cards' order hold. */}
-            <div data-block-id={block.id} data-block-type={block.type} className="contents">
-              {lens?.blocks.has(block.id) ? (
-                <LensBlock block={block} lens={lens.blocks.get(block.id)!} />
-              ) : (
+            {lens?.blocks.has(block.id) ? (
+              <LensBlock block={block} lens={lens.blocks.get(block.id)!} />
+            ) : (
+              <BlockWrapper block={block}>
                 <ReadBlock block={block} />
-              )}
-            </div>
+              </BlockWrapper>
+            )}
             {cards(block.id)}
           </Fragment>
         ))
       )}
       {cards("")}
     </article>
+  );
+}
+
+/**
+ * Marks a block's own content for Ask, which quotes only text inside one
+ * `[data-block-id]` element. display: contents, so the article's gap and the
+ * cards' order hold.
+ */
+function BlockWrapper({ block, children }: { block: Block; children: ReactNode }) {
+  return (
+    <div data-block-id={block.id} data-block-type={block.type} className="contents">
+      {children}
+    </div>
   );
 }
 
@@ -758,6 +770,7 @@ function LensBlock({ block, lens }: { block: Block; lens: BlockLens }) {
   const { citations, stale, unchecked } = lens;
   return (
     <div
+      data-lens-block={block.id}
       className={cn(
         "flex flex-col gap-3",
         stale && "-mx-4 rounded-xl bg-stale-surface px-4 py-4 sm:-mx-5 sm:px-5",
@@ -779,7 +792,10 @@ function LensBlock({ block, lens }: { block: Block; lens: BlockLens }) {
           )}
         </div>
       )}
-      <ReadBlock block={block} traced />
+      {/* Only the block's text is the block, so Lens's lines never end up in an Ask quote. */}
+      <BlockWrapper block={block}>
+        <ReadBlock block={block} traced />
+      </BlockWrapper>
       {citations.length > 0 && (
         <p className="text-xs text-muted">
           <span>Sources</span>{" "}

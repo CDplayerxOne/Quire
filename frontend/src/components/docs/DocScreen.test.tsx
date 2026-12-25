@@ -1428,8 +1428,12 @@ describe("DocScreen, Lens", () => {
 
   const banner = () => screen.getByRole("banner");
   const lensToggle = () => within(banner()).getByRole("button", { name: "Lens" });
-  const blockOf = (id: string) =>
-    screen.getByRole("article").querySelector<HTMLElement>(`[data-block-id="${id}"]`)!;
+  /** A block as Lens shows it: its marks and lines, or just the block when it isn't traced. */
+  const blockOf = (id: string) => {
+    const article = screen.getByRole("article");
+    return (article.querySelector<HTMLElement>(`[data-lens-block="${id}"]`) ??
+      article.querySelector<HTMLElement>(`[data-block-id="${id}"]`))!;
+  };
 
   async function openLens(doc?: Doc) {
     const fetched = serveLens(doc);
@@ -1562,6 +1566,45 @@ describe("DocScreen, Lens", () => {
     release();
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(""));
     expect(screen.getAllByText("A source this came from was removed from Stacks.")).toHaveLength(3);
+  });
+
+  it("Lens's own lines aren't part of the block Ask quotes", async () => {
+    await openLens();
+    const staleLine = await screen.findByText(
+      "A source this came from has changed since it was written.",
+    );
+    const sourcesLabel = await screen.findByText("Sources", { selector: "span" });
+    const select = (range: Range) =>
+      act(() => {
+        const selection = document.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+    const floatingAsk = () =>
+      screen.queryByRole("button", { name: "Ask about the selected text" });
+
+    // Inside the stale line: not the block's text, so not something to ask about.
+    const inLine = document.createRange();
+    inLine.selectNodeContents(staleLine);
+    select(inLine);
+    expect(floatingAsk()).not.toBeInTheDocument();
+
+    // From the block's text into its Sources line: the quote wouldn't be in the doc.
+    const text = screen.getByText("Pages map to frames.", { selector: "p" }).firstChild!;
+    const across = document.createRange();
+    across.setStart(text, 0);
+    across.setEnd(sourcesLabel.firstChild!, "Sources".length);
+    select(across);
+    expect(floatingAsk()).not.toBeInTheDocument();
+
+    // The block's own text still works.
+    const inside = document.createRange();
+    inside.setStart(text, 0);
+    inside.setEnd(text, "Pages map to".length);
+    select(inside);
+    expect(floatingAsk()).toBeInTheDocument();
+    document.getSelection()?.removeAllRanges();
   });
 
   it("Lens off renders exactly as before", async () => {
