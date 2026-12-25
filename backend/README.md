@@ -146,7 +146,7 @@ Blocks (`app/schemas/docs.py`) are told apart by `type`. Each has an `id` (a UUI
 
 | `type` | Fields |
 |---|---|
-| `text` | `markdown`: one flowing chunk, up to 200,000 characters; `sources`: the Stacks chunks it came from, left out when empty (see [Block sources](#block-sources)) |
+| `text` | `markdown`: one flowing chunk, up to 200,000 characters; `sources`: the chunks from Stacks it came from, left out when empty (see [Block sources](#block-sources)) |
 | `image` | `src`: an `https` URL of up to 2,048 characters; `alt` (default `""`) |
 | `widget` | `widget`: a slug such as `bar-chart` (lowercase letters, digits and hyphens, starting with a letter); `props`: a JSON object (default `{}`) |
 
@@ -183,7 +183,7 @@ Only a workspace's owner can see or change it and its docs, checked in one place
 
 ### Block sources
 
-A text block may carry `sources`: the Stacks chunks its text came from ([SPEC §10](../docs/SPEC.md#10-decisions-and-open-questions)), stored in the block JSON, so no migration is involved.
+A text block may carry `sources`: the chunks from Stacks that its text came from ([SPEC §10](../docs/SPEC.md#10-decisions-and-open-questions)), stored in the block JSON, so no migration is involved.
 
 - **Shape:** a list of `{"chunk_id", "source_id", "content_hash"}`: the chunk's and its source's public ids, and the chunk's sha256 (64 lowercase hex characters) when the text was written. At most 32, each chunk once; anything else is `422`. An empty list is left out, so a block without sources reads and stores exactly as before.
 - **Who fills it:** Compose and the doc build. Claude sees each picked source's chunks with short refs (`c1`, `c2`, ... in source-id, then position order) and names the refs a change or section draws on. The server maps them back to chunks; a ref Claude wasn't given is dropped (only a count is logged), repeats are removed and the list is cut at 32.
