@@ -10,7 +10,7 @@ import httpx2
 import pytest
 
 from app import claude_models
-from app.services.claude import ClaudeError, ComposeReply, compose_changes
+from app.services.claude import COMPOSE_UNUSABLE, ClaudeError, ComposeReply, compose_changes
 from app.services.compose_prompt import (
     INSTRUCTIONS,
     OUTPUT_SCHEMA,
@@ -281,6 +281,19 @@ def test_unusable_output_raises_unusable(response: httpx2.Response) -> None:
         compose(recorder)
 
     assert raised.value.message == UNUSABLE
+    assert len(recorder.requests) == 1
+
+
+def test_schema_enforcement_failed_ends_with_compose_unusable() -> None:
+    # Opus 5.6 answers 200 with this stop when the output never matched the
+    # schema. Whatever text came with it is discarded, even if it parses.
+    output = json.dumps({"message": "Done.", "changes": []})
+    recorder = ClaudeRecorder(text_stream(output, stop_reason="schema_enforcement_failed"))
+
+    with pytest.raises(ClaudeError) as raised:
+        compose(recorder)
+
+    assert raised.value.message == COMPOSE_UNUSABLE
     assert len(recorder.requests) == 1
 
 
