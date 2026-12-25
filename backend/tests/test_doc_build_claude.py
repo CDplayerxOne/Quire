@@ -10,7 +10,7 @@ import pytest
 
 from app import claude_models
 from app.services.claude import BUILD_TOO_LONG, BUILD_UNUSABLE, ClaudeError, write_doc
-from app.services.compose_prompt import SourceText, sources_context
+from app.services.compose_prompt import SourceChunk, SourceText, sources_context
 from app.services.doc_build_prompt import INSTRUCTIONS, brief_context
 
 from .claude_fakes import (
@@ -25,8 +25,19 @@ from .claude_fakes import (
 USER_KEY = "sk-ant-api03-doc-build-key-not-real-0123456789AbCd"
 BRIEF = "A short tour of Europe's rivers for a geography class."
 SOURCE_TEXT = "The Rhine rises in the Alps and reaches the North Sea."
+SOURCE_ID = uuid.UUID("10000000-0000-4000-8000-000000000001")
 SOURCE = SourceText(
-    id=uuid.UUID("10000000-0000-4000-8000-000000000001"), title="Rivers", text=SOURCE_TEXT
+    id=SOURCE_ID,
+    title="Rivers",
+    chunks=(
+        SourceChunk(
+            ref="c1",
+            chunk_id=uuid.UUID("30000000-0000-4000-8000-000000000003"),
+            source_id=SOURCE_ID,
+            content_hash="0" * 64,
+            text=SOURCE_TEXT,
+        ),
+    ),
 )
 
 DECLINED = "Claude declined to answer this. Try rewording it."

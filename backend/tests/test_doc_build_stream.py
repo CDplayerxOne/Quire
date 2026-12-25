@@ -134,7 +134,11 @@ def test_sends_the_picked_sources_and_the_brief(ada: Person, recorder: ClaudeRec
 
     sent = json.loads(recorder.requests[0].content)
     assert json.loads(sent["system"][1]["text"])["sources"] == [
-        {"id": source["id"], "title": "Rivers", "text": "The Rhine rises in the Alps."}
+        {
+            "id": source["id"],
+            "title": "Rivers",
+            "chunks": [{"ref": "c1", "text": "The Rhine rises in the Alps."}],
+        }
     ]
     assert other["id"] not in recorder.requests[0].content.decode()
     assert json.loads(sent["messages"][0]["content"][0]["text"]) == {

@@ -28,7 +28,15 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from ..db.models import ComposeSession, Doc, DocVersion, ProposedChange, StacksSource, Workspace
+from ..db.models import (
+    ComposeSession,
+    Doc,
+    DocVersion,
+    ProposedChange,
+    StacksChunk,
+    StacksSource,
+    Workspace,
+)
 from ..schemas.compose import (
     AcceptResponse,
     ChangePayload,
@@ -156,6 +164,48 @@ def picked_sources(
     return sources
 
 
+def chunked_sources(
+    session: Session, sources: list[StacksSource]
+) -> tuple[list[compose_prompt.SourceText], dict[str, compose_prompt.ChunkRef]]:
+    """The sources as Compose and the doc build send them, and what each chunk ref names.
+
+    Sources go in id order and their chunks in position order, numbered c1, c2,
+    ... across all of them, so the same picks give the same refs and bytes.
+    """
+    ordered = sorted(sources, key=lambda source: str(source.public_id))
+    by_source: dict[int | None, list[StacksChunk]] = {source.id: [] for source in ordered}
+    if ordered:
+        rows = session.exec(
+            select(StacksChunk)
+            .where(col(StacksChunk.source_id).in_(list(by_source)))
+            .order_by(col(StacksChunk.source_id), col(StacksChunk.position))
+        ).all()
+        for row in rows:
+            by_source[row.source_id].append(row)
+    texts: list[compose_prompt.SourceText] = []
+    refs: dict[str, compose_prompt.ChunkRef] = {}
+    for source in ordered:
+        chunks = []
+        for row in by_source[source.id]:
+            ref = f"c{len(refs) + 1}"
+            refs[ref] = compose_prompt.ChunkRef(
+                chunk_id=row.public_id, source_id=source.public_id, content_hash=row.content_hash
+            )
+            chunks.append(
+                compose_prompt.SourceChunk(
+                    ref=ref,
+                    chunk_id=row.public_id,
+                    source_id=source.public_id,
+                    content_hash=row.content_hash,
+                    text=row.text,
+                )
+            )
+        texts.append(
+            compose_prompt.SourceText(id=source.public_id, title=source.title, chunks=tuple(chunks))
+        )
+    return texts, refs
+
+
 def _session_for_doc(
     session: Session, user_id: int, doc_id: int, session_id: uuid.UUID
 ) -> ComposeSession:
@@ -265,6 +315,8 @@ class Prepared:
     session_pk: int | None
     picked: list[dict[str, str]]
     sources_json: str | None
+    # What each chunk ref in sources_json names, for checking what Claude cites.
+    chunk_refs: dict[str, compose_prompt.ChunkRef]
     doc_json: str
     prompt: str
     # Kept out of reprs, so it can't show in a traceback or a log line.
@@ -303,10 +355,7 @@ def prepare(
         ({"id": str(source.public_id), "content_hash": source.content_hash} for source in sources),
         key=lambda item: item["id"],
     )
-    texts = [
-        compose_prompt.SourceText(id=source.public_id, title=source.title, text=source.text)
-        for source in sources
-    ]
+    texts, chunk_refs = chunked_sources(session, sources)
     session.rollback()
     return Prepared(
         doc_id=doc_id,
@@ -318,6 +367,7 @@ def prepare(
         session_pk=session_pk,
         picked=picked,
         sources_json=compose_prompt.sources_context(texts) if texts else None,
+        chunk_refs=chunk_refs,
         doc_json=doc_json,
         prompt=body.prompt,
         api_key=api_key,

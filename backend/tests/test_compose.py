@@ -21,8 +21,10 @@ from sqlmodel import Session, col, delete, select
 from app.auth import JwksCache, get_jwks_cache
 from app.db.models import ComposeSession, ProposedChange, StacksSource, User, Workspace
 from app.main import app
+from app.services import compose as compose_service
 from app.services.api_keys import KeyBox, get_key_box
 from app.services.claude import get_claude_client_factory
+from app.services.compose_prompt import ChunkRef
 
 from .auth_helpers import SETTINGS, FakeJwksEndpoint, SigningKey
 from .claude_fakes import ClaudeRecorder, fixture, not_retried, sse_fixture, text_stream
@@ -261,6 +263,88 @@ def test_only_picked_sources_are_sent(
     # The read model doesn't show `sources` yet, so check what was stored.
     session_id = response.json()["session"]["id"]
     assert stored(db_engine, session_id, ProposedChange.sources) == [expected] * 3
+
+
+def test_picked_sources_are_sent_as_numbered_chunks(
+    ada: Person, recorder: ClaudeRecorder, db_engine: Engine
+) -> None:
+    workspace = ada.workspace()
+    doc = new_doc(ada, workspace)
+    first = add_source(ada, workspace, "First", "# One\n\nAlpha.\n\n# Two\n\nBeta.")
+    second = add_source(ada, workspace, "Second", "Gamma.")
+    picked = sorted([first, second], key=lambda source: source["id"])
+    recorder.queue(sse_fixture("stream_compose"))
+
+    response = compose(ada, doc["id"], source_ids=[second["id"], first["id"]])
+
+    assert response.status_code == 201, response.text
+    system = json.loads(recorder.requests[-1].content)["system"]
+    chunks = {
+        first["id"]: ["# One\n\nAlpha.", "# Two\n\nBeta."],
+        second["id"]: ["Gamma."],
+    }
+    refs = iter(f"c{n}" for n in range(1, 4))
+    assert json.loads(system[1]["text"]) == {
+        "sources": [
+            {
+                "id": source["id"],
+                "title": source["title"],
+                "chunks": [{"ref": next(refs), "text": t} for t in chunks[source["id"]]],
+            }
+            for source in picked
+        ]
+    }
+
+
+def test_chunk_refs_name_each_sent_chunk(ada: Person, db_engine: Engine) -> None:
+    workspace = ada.workspace()
+    first = add_source(ada, workspace, "First", "# One\n\nAlpha.\n\n# Two\n\nBeta.")
+    second = add_source(ada, workspace, "Second", "Gamma.")
+    picked = sorted([first, second], key=lambda source: source["id"])
+    with Session(db_engine) as session:
+        rows = session.exec(
+            select(StacksSource).where(
+                col(StacksSource.public_id).in_([uuid.UUID(first["id"]), uuid.UUID(second["id"])])
+            )
+        ).all()
+        texts, refs = compose_service.chunked_sources(session, list(rows))
+    listed = [
+        (source, chunk)
+        for source in picked
+        for chunk in ada.request("GET", f"/stacks/{source['id']}").json()["chunks"]
+    ]
+    assert len(listed) == 3
+    assert refs == {
+        f"c{n}": ChunkRef(
+            chunk_id=uuid.UUID(chunk["id"]),
+            source_id=uuid.UUID(source["id"]),
+            content_hash=chunk["content_hash"],
+        )
+        for n, (source, chunk) in enumerate(listed, start=1)
+    }
+    assert [chunk.ref for text in texts for chunk in text.chunks] == ["c1", "c2", "c3"]
+
+
+def test_a_source_with_no_chunks_sends_none(ada: Person, db_engine: Engine) -> None:
+    workspace = ada.workspace()
+    with Session(db_engine) as session:
+        workspace_id = session.exec(
+            select(Workspace.id).where(Workspace.public_id == uuid.UUID(workspace))
+        ).one()
+        source = StacksSource(
+            workspace_id=workspace_id,
+            kind="text",
+            title="Bare",
+            text="No chunks were made.",
+            content_hash=hashlib.sha256(b"No chunks were made.").hexdigest(),
+        )
+        session.add(source)
+        session.commit()
+        session.refresh(source)
+        texts, refs = compose_service.chunked_sources(session, [source])
+
+    assert [(text.title, text.chunks) for text in texts] == [("Bare", ())]
+    assert refs == {}
 
 
 def test_without_sources_no_sources_are_sent(ada: Person, recorder: ClaudeRecorder) -> None:
