@@ -292,3 +292,66 @@ def test_search_never_reaches_another_workspace(
 
     assert len(body(recorder)["messages"][0]["content"]) == 2
     assert "Not sent." not in recorder.requests[-1].content.decode()
+
+
+def test_no_saved_key_or_another_users_doc_never_reaches_voyage_from_compose_or_ask(
+    ada: Person,
+    client: TestClient,
+    signing_key: SigningKey,
+    tag: str,
+    recorder: ClaudeRecorder,
+    db_engine: Engine,
+    voyage: FakeVoyage,
+    with_key: None,
+) -> None:
+    # Search runs only after the doc's owner and their key are checked: a 404 or
+    # 409 costs no Voyage query and leaks nothing from the workspace.
+    workspace = ada.workspace()
+    doc = new_doc(ada, workspace)
+    indexed(db_engine, add_source(ada, workspace, "Rivers", "The Rhine meets the sea."), 0)
+    eve = person(client, signing_key, tag, "eve")
+    voyage.requests.clear()
+
+    ask = {"question": "What flows?"}
+    assert compose(eve, doc["id"]).status_code == 404
+    assert eve.request("POST", f"/docs/{doc['id']}/ask/stream", ask).status_code == 404
+    keyless = person(client, signing_key, tag, "kim")
+    kims = keyless.workspace()
+    own = new_doc(keyless, kims)
+    indexed(db_engine, add_source(keyless, kims, "Kim's", "Indexed too."), 0)
+    voyage.requests.clear()
+    assert compose(keyless, own["id"]).status_code == 409
+    assert keyless.request("POST", f"/docs/{own['id']}/ask/stream", ask).status_code == 409
+
+    assert [r for r in voyage.requests if r["input_type"] == "query"] == []
+    assert recorder.requests == []
+
+
+@pytest.mark.parametrize("route", ["compose", "compose/stream", "ask/stream"])
+def test_the_routes_hold_no_database_connection_while_voyage_works(
+    ada: Person,
+    recorder: ClaudeRecorder,
+    db_engine: Engine,
+    voyage: FakeVoyage,
+    with_key: None,
+    route: str,
+) -> None:
+    workspace = ada.workspace()
+    doc = new_doc(ada, workspace)
+    indexed(db_engine, add_source(ada, workspace, "Rivers", "The Rhine meets the sea."), 0)
+    recorder.queue(sse_fixture("stream_ask_cited" if route.startswith("ask") else "stream_compose"))
+    checked_out: list[int] = []
+    voyage.on_request = lambda _n: checked_out.append(db_engine.pool.checkedout())  # type: ignore[attr-defined]
+    body = {"question": "What flows?"} if route.startswith("ask") else {"prompt": PROMPT}
+
+    with ada.client.stream(
+        "POST",
+        f"/docs/{doc['id']}/{route}",
+        json=body,
+        headers={"Authorization": f"Bearer {ada.token}"},
+    ) as response:
+        response.read()
+
+    assert response.status_code in (200, 201), response.text
+    assert voyage.input_types == ["document", "query"], voyage.input_types
+    assert checked_out == [0]

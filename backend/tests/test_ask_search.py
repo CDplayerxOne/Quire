@@ -19,7 +19,7 @@ from app.services.stacks_embeddings import MODEL
 
 from .claude_fakes import ClaudeRecorder, blocks_stream, sse_fixture
 from .people import Person
-from .test_ask_stream import QUESTION, SELECTED, stream, two_sources
+from .test_ask_stream import QUESTION, SELECTED, expected_citation, stream, two_sources
 from .test_compose import (  # noqa: F401 (fixtures)
     B1,
     ada,
@@ -228,3 +228,58 @@ def test_found_passages_never_come_from_another_workspace(
     stream(ada, doc["id"])
 
     assert "Not sent." not in recorder.requests[-1].content.decode()
+
+
+LAKES_TEXT = "# Lakes\n\nLakes hold still water.\n\n# Ponds\n\nPonds are small."
+
+
+@pytest.mark.parametrize("history", [[], [{"question": "First?", "answer": "First answer."}]])
+def test_each_document_index_maps_to_its_own_source_across_picked_and_found(
+    ada: Person,
+    recorder: ClaudeRecorder,
+    db_engine: Engine,
+    with_key: None,
+    history: list[dict[str, str]],
+) -> None:
+    # document_index counts every document in the request, across messages: the two
+    # picked sources (0, 1) in the first message, then the found chunks in rank order
+    # (2, 3) in the current question's message.
+    workspace = ada.workspace()
+    doc = new_doc(ada, workspace)
+    picked = two_sources(ada, workspace)
+    made = add_source(ada, workspace, "Lakes", LAKES_TEXT)
+    lakes = dict(ada.request("GET", f"/stacks/{made['id']}").json())
+    rivers = found_source(ada, workspace, db_engine)
+    index_one_chunk(db_engine, lakes["chunks"][0]["id"], 2)
+    recorder.queue(
+        blocks_stream(
+            ("cited", "Lakes.", 3, 0, 1),
+            ("cited", "Second picked.", 1, 1, 2),
+            ("cited", "Rivers.", 2, 0, 1),
+            ("cited", "First picked.", 0, 0, 2),
+        )
+    )
+
+    _, events, _ = stream(ada, doc["id"], source_ids=[s["id"] for s in picked], history=history)
+
+    name, done = events[-1]
+    assert name == "done"
+
+    def found_citation(source: dict[str, Any], text_: str, chunk: int) -> dict[str, Any]:
+        part = source["chunks"][chunk]
+        return {
+            "source_id": source["id"],
+            "source_title": source["title"],
+            "chunk_ids": [part["id"]],
+            "start": part["start"],
+            "end": part["end"],
+            "excerpt": text_[part["start"] : part["end"]],
+        }
+
+    assert done["citations"] == [
+        found_citation(lakes, LAKES_TEXT, 0),
+        expected_citation(picked[1], 1, 2),
+        found_citation(rivers, FOUND_TEXT, 1),
+        expected_citation(picked[0], 0, 2),
+    ]
+    assert [s["citations"] for s in done["segments"]] == [[0], [1], [2], [3]]
