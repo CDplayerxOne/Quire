@@ -11,7 +11,7 @@ EMBEDDING_MODEL_ID = re.compile(r"voyage-[0-9a-z.-]+")
 def test_model_ids_live_in_one_module() -> None:
     from app import claude_models
 
-    assert claude_models.OPUS == "claude-opus-5-5"
+    assert claude_models.OPUS == "claude-opus-5-6"
     assert claude_models.SONNET == "claude-sonnet-5-5"
     assert claude_models.HAIKU == "claude-haiku-5-5"
 
