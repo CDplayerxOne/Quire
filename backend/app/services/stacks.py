@@ -1,6 +1,7 @@
 """Adding, reading, replacing and deleting Stacks sources. Access checks are the caller's."""
 
 import hashlib
+import uuid
 from collections import defaultdict, deque
 
 from sqlalchemy import func
@@ -67,6 +68,9 @@ def _read(
             ],
             "created_at": source.created_at,
             "updated_at": source.updated_at,
+            "index_status": source.index_status,
+            "index_error": source.index_error,
+            "indexed_at": source.indexed_at,
         }
     )
 
@@ -87,6 +91,9 @@ def list_sources(session: Session, workspace: Workspace) -> list[StacksSourceSum
             chunk_count.label("chunk_count"),
             StacksSource.created_at,
             StacksSource.updated_at,
+            StacksSource.index_status,
+            StacksSource.index_error,
+            StacksSource.indexed_at,
         )
         .where(StacksSource.workspace_id == workspace.id)
         .order_by(col(StacksSource.updated_at).desc(), col(StacksSource.id).desc())
@@ -97,17 +104,23 @@ def list_sources(session: Session, workspace: Workspace) -> list[StacksSourceSum
 def add_source(
     session: Session, workspace: Workspace, body: StacksSourceCreate
 ) -> StacksSourceRead:
-    assert workspace.id is not None
-    source = StacksSource(
-        workspace_id=workspace.id,
-        kind=body.kind,
-        title=body.title,
-        text=body.text,
-        content_hash=_sha256(body.text),
+    return save_source(
+        session,
+        workspace,
+        StacksSource(
+            workspace_id=workspace.id,
+            kind=body.kind,
+            title=body.title,
+            text=body.text,
+            content_hash=_sha256(body.text),
+        ),
     )
+
+
+def save_source(session: Session, workspace: Workspace, source: StacksSource) -> StacksSourceRead:
     session.add(source)
     session.flush()
-    session.add_all(_new_chunk(source, span) for span in split_into_chunks(body.text))
+    session.add_all(_new_chunk(source, span) for span in split_into_chunks(source.text))
     session.flush()
     result = read_source(session, source, workspace)
     session.commit()
@@ -166,12 +179,31 @@ def update_source(
         source.text = body.text
         source.content_hash = _sha256(body.text)
         _rechunk(session, source)
+        # Kept chunks keep their vectors; the caller indexes the new ones.
+        source.index_status = "pending"
+        source.index_error = None
         changed = True
     if changed:
         source.updated_at = func.now()  # type: ignore[assignment]
         session.add(source)
         session.flush()
     # Materialize the response before releasing the row lock, even for a no-op.
+    result = read_source(session, source, workspace)
+    session.commit()
+    return result
+
+
+def internal_id(session: Session, public_id: uuid.UUID) -> int:
+    """The row id a background task needs, for a source the caller just created."""
+    return session.exec(select(StacksSource.id).where(StacksSource.public_id == public_id)).one()
+
+
+def mark_pending(session: Session, source: StacksSource, workspace: Workspace) -> StacksSourceRead:
+    """Before indexing again: the caller schedules the task."""
+    source.index_status = "pending"
+    source.index_error = None
+    session.add(source)
+    session.flush()
     result = read_source(session, source, workspace)
     session.commit()
     return result

@@ -81,6 +81,15 @@ def later(a: str, b: str) -> bool:
     return datetime.fromisoformat(a) > datetime.fromisoformat(b)
 
 
+INDEX_FIELDS = ("index_status", "index_error", "indexed_at")
+
+
+def without_index(source: dict[str, Any]) -> dict[str, Any]:
+    """A source minus its index status, which a background task changes after
+    the request that added it returns (tests/test_stacks_index.py covers it)."""
+    return {name: value for name, value in source.items() if name not in INDEX_FIELDS}
+
+
 def chunk_ids(source: dict[str, Any]) -> dict[str, str]:
     """Chunk id by content hash."""
     return {chunk["content_hash"]: chunk["id"] for chunk in source["chunks"]}
@@ -93,7 +102,8 @@ def test_add_then_read_a_text_source(ada: Person) -> None:
     fetched = ada.request("GET", f"/stacks/{created['id']}")
 
     assert fetched.status_code == 200
-    assert fetched.json() == created
+    assert without_index(fetched.json()) == without_index(created)
+    assert created["index_status"] == "pending"
     assert created["kind"] == "text"
     assert created["title"] == "Field notes"
     assert created["workspace_id"] == workspace
@@ -129,6 +139,9 @@ def test_list_shows_summaries_newest_first(ada: Person) -> None:
         "chunk_count",
         "created_at",
         "updated_at",
+        "index_status",
+        "index_error",
+        "indexed_at",
     }
     assert body[1]["chunk_count"] == 1
 
@@ -220,7 +233,7 @@ def test_patch_with_same_text_keeps_every_chunk_id_and_hash(ada: Person) -> None
     patched = ada.request("PATCH", f"/stacks/{source['id']}", {"text": LONG_TEXT + "\r\n"})
 
     assert patched.status_code == 200
-    assert patched.json() == source
+    assert without_index(patched.json()) == without_index(source)
 
 
 def test_patch_keeps_ids_of_unchanged_chunks_and_replaces_the_rest(ada: Person) -> None:
@@ -305,7 +318,7 @@ def test_another_users_source_and_workspace_are_not_found(ada: Person, bob: Pers
         assert response.status_code == 404, (method, response.text)
         assert response.json() == {"detail": "Workspace not found"}
 
-    assert ada.request("GET", path).json() == source
+    assert without_index(ada.request("GET", path).json()) == without_index(source)
 
 
 def test_unknown_ids_are_not_found(ada: Person) -> None:
@@ -403,3 +416,121 @@ def test_pdf_signer_unavailable(ada: Person, monkeypatch: pytest.MonkeyPatch) ->
     )
     assert response.status_code == 503
     assert response.json() == {"detail": "Upload signing unavailable"}
+
+
+def test_complete_pdf_snapshot_and_retry(ada: Person, bob: Person, monkeypatch):
+    from io import BytesIO
+
+    import pymupdf
+
+    from app.services import stacks_uploads
+
+    workspace = ada.workspace()
+    upload_id = uuid.uuid4()
+    url = f"/workspaces/{workspace}/stacks/uploads/{upload_id}/complete"
+    reads = []
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((40, 40), "First page")
+        doc.new_page().insert_text((40, 40), "Second page")
+        data = doc.tobytes()
+
+    class Storage:
+        def get_object(self, *, Bucket, Key):
+            reads.append(Key)
+            return {"ContentLength": len(data), "Body": BytesIO(data)}
+
+    monkeypatch.setattr(stacks_uploads, "pdf_s3_client", lambda: Storage())
+    assert bob.request("POST", url, {"title": "Mine"}).status_code == 404
+    assert not reads
+    created = ada.request("POST", url, {"title": "Field notes"})
+    assert created.status_code == 201, created.text
+    source = created.json()
+    assert source["kind"] == "pdf" and source["title"] == "Field notes"
+    assert "First page" in source["text"] and "Second page" in source["text"]
+    assert source["chunk_count"] > 0
+    assert ada.request("GET", f"/stacks/{source['id']}").json() == source
+    retry = ada.request("POST", url, {"title": "Second title"})
+    assert retry.status_code == 200 and retry.json() == source
+    assert reads == [f"stacks-staging/{workspace}/{upload_id}.pdf"]
+
+
+def test_failed_pdf_does_not_publish_source(ada: Person, monkeypatch):
+    from io import BytesIO
+
+    from botocore.exceptions import ClientError
+
+    from app.services import stacks_uploads
+
+    workspace = ada.workspace()
+    url = f"/workspaces/{workspace}/stacks/uploads/{uuid.uuid4()}/complete"
+
+    class Storage:
+        def get_object(self, **kwargs):
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+
+    monkeypatch.setattr(stacks_uploads, "pdf_s3_client", lambda: Storage())
+    assert ada.request("POST", url, {"title": "Notes"}).status_code == 404
+    monkeypatch.setattr(
+        Storage, "get_object", lambda self, **kw: {"ContentLength": 1, "Body": BytesIO(b"x")}
+    )
+    assert ada.request("POST", url, {"title": "Notes"}).status_code == 422
+    assert ada.request("GET", f"/workspaces/{workspace}/stacks").json() == []
+
+
+def test_workspace_removal_during_pdf_read(ada: Person, db_engine: Engine, monkeypatch):
+    from io import BytesIO
+
+    import pymupdf
+
+    from app.services import stacks_uploads
+
+    workspace = ada.workspace()
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((30, 40), "PDF notes")
+        data = doc.tobytes()
+
+    class Storage:
+        def get_object(self, **kwargs):
+            with Session(db_engine) as other:
+                other.exec(delete(Workspace).where(Workspace.public_id == uuid.UUID(workspace)))
+                other.commit()
+            return {"ContentLength": len(data), "Body": BytesIO(data)}
+
+    monkeypatch.setattr(stacks_uploads, "pdf_s3_client", lambda: Storage())
+    result = ada.request(
+        "POST",
+        f"/workspaces/{workspace}/stacks/uploads/{uuid.uuid4()}/complete",
+        {"title": "Notes"},
+    )
+    assert result.status_code == 404
+
+
+def test_concurrent_pdf_completion_publishes_once(ada: Person, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from io import BytesIO
+    from threading import Barrier
+
+    import pymupdf
+
+    from app.services import stacks_uploads
+
+    workspace = ada.workspace()
+    url = f"/workspaces/{workspace}/stacks/uploads/{uuid.uuid4()}/complete"
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((30, 40), "Shared snapshot")
+        data = doc.tobytes()
+    barrier = Barrier(2, timeout=10)
+
+    class Storage:
+        def get_object(self, **kwargs):
+            barrier.wait()
+            return {"ContentLength": len(data), "Body": BytesIO(data)}
+
+    monkeypatch.setattr(stacks_uploads, "pdf_s3_client", lambda: Storage())
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(lambda title: ada.request("POST", url, {"title": title}), ["First", "Other"])
+        )
+    assert sorted(r.status_code for r in results) == [200, 201]
+    assert results[0].json() == results[1].json()
+    assert len(ada.request("GET", f"/workspaces/{workspace}/stacks").json()) == 1

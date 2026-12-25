@@ -21,14 +21,18 @@ If a request conflicts with SPEC.md or DESIGN.md, say so and ask rather than sil
 
 ```
 backend/     FastAPI + SQLModel + Alembic (Python 3.11+). Postgres with pgvector, S3 uploads, RAG pipeline.
-  app/routers/    users, workspaces, chats, messages, files (RE:ZERO endpoints)
+  app/claude_models.py  every AI model id (Claude, and Voyage AI for Stacks embeddings)
+  app/routers/    me, workspaces, docs, stacks; chats, messages, files (RE:ZERO endpoints)
   app/services/   claude.py (clients from the user's key, replies, titles), api_keys.py (encrypted keys),
-                  RAG.py (chat turns), document_processor.py, embeddings.py (chunking + Gemini embeddings: reusable for Stacks)
+                  docs.py + anchors.py (docs, blocks, anchors), workspace_access.py (ownership checks),
+                  stacks.py, stacks_chunks.py (chunks + hashes), stacks_uploads.py (S3 staging),
+                  stacks_embeddings.py (Voyage AI); legacy: RAG.py, document_processor.py, embeddings.py (Gemini)
   migrations/     Alembic versions
 frontend/    Next.js 16 (App Router) + React 19 + Tailwind v4 + TanStack Query + lucide-react
-  src/app/        placeholder home, sign-in (Better Auth), api/auth, dev/shell preview
-  src/components/ auth, brand, shell (rail, top bar), ui, providers
-  src/lib/        auth (Better Auth server + client), session, safe-redirect
+  src/app/        placeholder home, sign-in (Better Auth), docs, stacks, settings, api/auth,
+                  api/backend (proxy to FastAPI), dev/ previews for browser tests
+  src/components/ auth, brand, docs, stacks, settings, shell (rail, top bar, account menu), ui, providers
+  src/lib/        auth (Better Auth server + client), session, api (apiFetch), backend-proxy, safe-redirect
 docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 ```
 
@@ -37,7 +41,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 | Area | Today (RE:ZERO) | Target (Quire) |
 |---|---|---|
 | Auth | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS) | Better Auth (in Next.js) with Google or username/email and password sign-in; FastAPI verifies its signed JWTs against its public keys (JWKS). No Clerk. |
-| AI | Claude API with the user's own key for chat replies and titles; Google Gemini (`google-genai`) for embeddings only | Claude API, bring-your-own-key for now; embeddings provider to be decided |
+| AI | Claude API with the user's own key for chat replies and titles; Google Gemini (`google-genai`) for the legacy chat's embeddings; a Voyage AI `embed()` for Stacks, not yet called | Claude API, bring-your-own-key for now; Voyage AI embeddings for Stacks (SPEC §10) |
 | Core object | Chats, messages, clips | Docs made of blocks (text, image, widget), sources in Stacks, threads |
 | Navigation | Sidebar with tabs | Rail + top bar + doc dial (see DESIGN.md) |
 | Look | shadcn defaults | DESIGN.md tokens (black and white, indigo accent) |
@@ -104,7 +108,7 @@ A change is ready for review when:
 
 ### AI and Claude API
 
-- Use the **Claude API** through the official SDK. Keep model IDs in **one config module**, never scattered through the code. Current models: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`.
+- Use the **Claude API** through the official SDK. Keep model IDs in **one config module** (`backend/app/claude_models.py`, embedding models included), never scattered through the code. Current models: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`.
 - **Bring your own key:** encrypt users' API keys at rest, never log them, and never send them back to the client after they're saved.
 - **Compose** never writes to a doc directly. It produces `ProposedChange`s the user accepts or rejects, and each accepted change records its prompt in version history.
 - **Ask** threads are read-only. Their only write action is **Promote**, which creates a proposed change.

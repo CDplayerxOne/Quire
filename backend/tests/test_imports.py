@@ -8,12 +8,12 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 
 
-def test_app_imports_without_gemini_key() -> None:
+def test_app_imports_without_provider_keys() -> None:
     # A fresh interpreter, because this test process has already imported the app.
     env = {
         key: value
         for key, value in os.environ.items()
-        if key not in ("GENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY")
+        if key not in ("GENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "VOYAGE_API_KEY")
     }
     result = subprocess.run(
         [sys.executable, "-c", "import app.main"],

@@ -26,9 +26,13 @@ def pdf_s3_client() -> BaseClient:
     return boto3.client("s3", region_name=AWS_REGION, config=Config(signature_version="s3v4"))
 
 
+def staging_key(workspace_id: uuid.UUID, upload_id: uuid.UUID) -> str:
+    return f"stacks-staging/{workspace_id}/{upload_id}.pdf"
+
+
 def pdf_upload_ticket(workspace_id: uuid.UUID) -> StacksUploadTicket:
     upload_id = uuid.uuid4()
-    key = f"stacks-staging/{workspace_id}/{upload_id}.pdf"
+    key = staging_key(workspace_id, upload_id)
     try:
         form = pdf_s3_client().generate_presigned_post(
             Bucket=BUCKET_NAME,
