@@ -224,6 +224,23 @@ def test_chunks_from_another_workspace_or_another_source_are_dropped(
         assert stored.sources == [{"id": mine["id"], "content_hash": mine["content_hash"]}]
 
 
+def test_a_chunk_named_under_another_source_of_the_same_workspace_is_dropped(
+    ada: Person,
+) -> None:
+    workspace = ada.workspace()
+    doc = new_doc(ada, workspace)
+    one = read_source(ada, workspace, "First", SOURCE_ONE)
+    two = read_source(ada, workspace, "Second", SOURCE_TWO)
+    misnamed = {"source_id": one["id"], "chunk_ids": [two["chunks"][0]["id"]]}
+
+    response = promote(ada, doc["id"], citations=[misnamed, cite(one, 1)])
+
+    assert response.status_code == 201, response.text
+    [change] = response.json()["changes"]
+    assert change["change"]["block"]["sources"] == [block_source(one, 1)]
+    assert two["chunks"][0]["id"] not in response.text
+
+
 def test_an_answer_with_no_usable_citations_has_no_sources(ada: Person) -> None:
     doc = new_doc(ada)
 
