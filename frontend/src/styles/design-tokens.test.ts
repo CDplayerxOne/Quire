@@ -106,7 +106,7 @@ const themeDecls = declarations(cssBlock(globalsCss, "@theme inline"));
 
 describe("DESIGN.md token tables", () => {
   it("are found and parsed", () => {
-    expect(darkTokens.size).toBe(15);
+    expect(darkTokens.size).toBe(16);
     expect(lightTokens.size).toBeGreaterThanOrEqual(9);
     expect(statusTokens.size).toBe(11);
   });
@@ -157,6 +157,35 @@ describe("globals.css", () => {
           expect(text && fill && contrast(text, fill), `${status}: ${text} on ${fill}`).toBeGreaterThanOrEqual(4.5);
         }
       }
+    }
+  });
+
+  it("gives stale text readable contrast in both themes", () => {
+    // 4.5:1 on the ground, on its own surface (Lens's stale block) and on the callout surface.
+    for (const decls of [rootDecls, lightDecls]) {
+      const text = decls.get("--q-stale");
+      for (const background of ["--q-ground", "--q-stale-surface", "--q-surface-3"]) {
+        const fill = decls.get(background);
+        expect(text && fill && contrast(text, fill), `stale: ${text} on ${fill}`).toBeGreaterThanOrEqual(4.5);
+      }
+      // Muted text (the Sources line) inside a stale block.
+      const muted = decls.get("--q-text-muted");
+      const surface = decls.get("--q-stale-surface");
+      expect(muted && surface && contrast(muted, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("defines the stale colours for the light theme", () => {
+    for (const token of ["--q-stale", "--q-stale-surface", "--q-stale-line"]) {
+      expect(lightStatusTokens.has(token), token).toBe(true);
+    }
+  });
+
+  it("gives Lens's trace mark at least 3:1 against the ground in both themes", () => {
+    for (const decls of [rootDecls, lightDecls]) {
+      const trace = decls.get("--q-trace");
+      const ground = decls.get("--q-ground");
+      expect(trace && ground && contrast(trace, ground), `${trace} on ${ground}`).toBeGreaterThanOrEqual(3);
     }
   });
 

@@ -26,6 +26,7 @@
   --q-accent: #6e7bff;
   --q-accent-tint: #232a66;
   --q-accent-surface: #11152e;
+  --q-trace: #6b6b6b;
 
   /* Status colours: only for Lens, diffs and source statuses in Stacks. */
   --q-stale: #f2b35b;
@@ -64,8 +65,12 @@
   --q-accent: #4152f0;
   --q-accent-tint: #dde1ff;
   --q-accent-surface: #eef0ff;
+  --q-trace: #8a8a8a;
 
   /* Status colours chosen for light so far. */
+  --q-stale: #8a5200;
+  --q-stale-surface: #fdf3e1;
+  --q-stale-line: #e0b66a;
   --q-destructive: #b42318;
   --q-destructive-line: #f2cfcf;
   --q-inserted: #0a6b3b;
@@ -92,6 +97,7 @@
   --color-accent: var(--q-accent);
   --color-accent-tint: var(--q-accent-tint);
   --color-accent-surface: var(--q-accent-surface);
+  --color-trace: var(--q-trace);
 
   --color-stale: var(--q-stale);
   --color-stale-surface: var(--q-stale-surface);

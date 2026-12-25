@@ -35,6 +35,7 @@ Implement themes as CSS custom properties on `:root` / `[data-theme]` and map th
 | `--q-accent` | `#6E7BFF` | "You are here" (see below) |
 | `--q-accent-tint` | `#232A66` | Text selection, a thread's highlighted text |
 | `--q-accent-surface` | `#11152E` | Selected chip, row or option |
+| `--q-trace` | `#6B6B6B` | Lens's trace mark under text from Stacks (proposed) |
 
 ### Light tokens
 
@@ -57,6 +58,7 @@ Rows marked **proposed** were added with the first token implementation and are 
 | `--q-accent` | `#4152F0` | |
 | `--q-accent-tint` | `#DDE1FF` | proposed (text on it: 16.29:1, body 11.74:1) |
 | `--q-accent-surface` | `#EEF0FF` | proposed (text on it: 18.54:1, accent 5.03:1) |
+| `--q-trace` | `#8A8A8A` | proposed (3.45:1; a mark, not text, and always with the Sources line) |
 
 The light theme has only been designed for the phone reading screen. Light status colours are chosen one at a time, as screens need them, and listed under [Status colours (light)](#status-colours-light). Until a status has a light row there, don't use it in the light theme: the dark colour would apply and fail contrast on white.
 
@@ -80,6 +82,7 @@ Only the statuses listed here have a light colour. Contrast is against `--q-grou
 | Destructive action | `#B42318` | none | `#F2CFCF` | proposed (6.57:1; 6.03:1 on surface-3) |
 | Inserted (diff) | `#0A6B3B` | `#E8F6EE` | `#9BD3B0` | proposed (6.61:1; 5.93:1 on its surface; 6.06:1 on surface-3) |
 | Deleted (diff) | `#B42318` | `#FDECEC` | `#D97B73` (strike-through) | proposed (6.57:1; 5.76:1 on its surface; 6.03:1 on surface-3) |
+| Possibly stale | `#8A5200` | `#FDF3E1` | `#E0B66A` | proposed (6.39:1; 5.80:1 on its surface; 5.86:1 on surface-3; muted text on its surface 4.84:1) |
 
 ## Accent
 
