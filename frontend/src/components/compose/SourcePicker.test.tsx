@@ -44,7 +44,7 @@ describe("SourcePicker", () => {
     expect(within(group).getByRole("button", { name: /Textbook ch\. 9/ })).toHaveTextContent(
       "Text",
     );
-    expect(screen.getByText("Compose reads only the sources you pick.")).toBeInTheDocument();
+    expect(screen.getByText("Compose reads the sources you pick and searches the rest of Stacks.")).toBeInTheDocument();
   });
 
   it("shows a custom hint in place of Compose's", async () => {
@@ -54,12 +54,12 @@ describe("SourcePicker", () => {
         workspaceId="w1"
         picked={[]}
         onChange={() => {}}
-        hint="Ask reads only the sources you pick."
+        hint="Ask reads the sources you pick and searches the rest of Stacks."
       />,
     );
 
-    expect(await screen.findByText("Ask reads only the sources you pick.")).toBeInTheDocument();
-    expect(screen.queryByText("Compose reads only the sources you pick.")).not.toBeInTheDocument();
+    expect(await screen.findByText("Ask reads the sources you pick and searches the rest of Stacks.")).toBeInTheDocument();
+    expect(screen.queryByText("Compose reads the sources you pick and searches the rest of Stacks.")).not.toBeInTheDocument();
   });
 
   it("picks and unpicks with the keyboard", async () => {

@@ -22,15 +22,15 @@ export interface SourcePickerProps {
 }
 
 /**
- * Which Stacks sources Compose (or Ask) may read for the next prompt (SPEC §3:
- * it uses only the sources picked here). Each source is a toggle chip
+ * Which Stacks sources Compose (or Ask) reads whole for the next prompt. It
+ * also searches the rest of Stacks (SPEC §10, AI search scope). Each source is a toggle chip
  * (DESIGN.md, Compose panel).
  */
 export function SourcePicker({
   workspaceId,
   picked,
   onChange,
-  hint = "Compose reads only the sources you pick.",
+  hint = "Compose reads the sources you pick and searches the rest of Stacks.",
 }: SourcePickerProps) {
   const sources = useQuery({
     queryKey: sourcesKey(workspaceId),
