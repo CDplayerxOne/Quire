@@ -133,7 +133,7 @@ describe("lensForBlock", () => {
   });
 
   it("a source from a server that sends no chunks can't be checked", () => {
-    const { chunks: _chunks, ...old } = LECTURE;
+    const old: SourceRead = { ...LECTURE, chunks: undefined };
     const result = lensForBlock([cite("s1", "k1", HASH_A)], lookup(["s1", old]));
     expect(result.citations).toEqual([]);
     expect(result.stale).toBeNull();
