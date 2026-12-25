@@ -42,6 +42,8 @@ class Found:
     start: int
     end: int
     content_hash: str
+    # The source's own hash, as a proposed change records its sources.
+    source_content_hash: str
 
 
 def _searchable(
@@ -93,7 +95,12 @@ def search(
         return []
 
     rows = session.exec(
-        select(StacksChunk, StacksSource.public_id, StacksSource.title)
+        select(
+            StacksChunk,
+            StacksSource.public_id,
+            StacksSource.title,
+            StacksSource.content_hash,
+        )
         .join(StacksSource, col(StacksSource.id) == StacksChunk.source_id)
         .where(*conditions)
         .order_by(
@@ -111,8 +118,9 @@ def search(
             start=chunk.start,
             end=chunk.end,
             content_hash=chunk.content_hash,
+            source_content_hash=source_hash,
         )
-        for chunk, source_public_id, title in rows
+        for chunk, source_public_id, title, source_hash in rows
     ]
     session.rollback()
     logger.info("Stacks search found %d chunks", len(found))

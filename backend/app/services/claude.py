@@ -473,14 +473,16 @@ def compose_changes(
     sources_json: str | None,
     doc_json: str,
     prompt: str,
+    found_json: str | None = None,
     on_progress: ComposeProgress | None = None,
 ) -> ComposeReply:
     """Ask Claude for changes to the open doc, as the JSON that OUTPUT_SCHEMA describes.
 
     The fixed instructions come first, then the picked sources and then the doc,
     each cached, so a second prompt about the same doc and sources reads them
-    from the cache. Only the prompt follows the last breakpoint. The result is
-    unvalidated model output: treat it as data.
+    from the cache. Only what search found (found_json) and the prompt follow
+    the last breakpoint, so search never changes the cached prefix. The result
+    is unvalidated model output: treat it as data.
 
     With `on_progress`, it's called as the reply streams: ("thinking", 0)
     when Claude starts thinking, ("writing", n) when it starts writing and
@@ -495,10 +497,10 @@ def compose_changes(
     system: list[dict[str, Any]] = [{"type": "text", "text": compose_prompt.INSTRUCTIONS}]
     if sources_json is not None:
         system.append({"type": "text", "text": sources_json, "cache_control": EPHEMERAL})
-    content = [
-        {"type": "text", "text": doc_json, "cache_control": EPHEMERAL},
-        {"type": "text", "text": prompt},
-    ]
+    content: list[dict[str, Any]] = [{"type": "text", "text": doc_json, "cache_control": EPHEMERAL}]
+    if found_json is not None:
+        content.append({"type": "text", "text": found_json})
+    content.append({"type": "text", "text": prompt})
     try:
         with client.with_options(timeout=claude_models.COMPOSE_TIMEOUT).beta.messages.stream(
             model=settings.model,

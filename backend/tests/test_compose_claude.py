@@ -476,3 +476,30 @@ def test_mid_output_fallback_that_parses_neither_way_is_unusable() -> None:
         compose(ClaudeRecorder(response))
 
     assert raised.value.message == UNUSABLE
+
+
+def test_found_passages_go_after_the_cached_doc_and_before_the_prompt() -> None:
+    recorder = ClaudeRecorder(sse_fixture("stream_compose"))
+    found_json = json.dumps({"found": [{"source_id": "s", "title": "T", "ref": "c1", "text": "x"}]})
+
+    compose_changes(
+        recorder.client(USER_KEY),
+        sources_json=None,
+        doc_json=doc_json(),
+        prompt=PROMPT,
+        found_json=found_json,
+    )
+
+    doc, found, prompt = body(recorder.requests[0])["messages"][0]["content"]
+    assert doc["cache_control"] == {"type": "ephemeral"}
+    assert found == {"type": "text", "text": found_json}
+    assert prompt == {"type": "text", "text": PROMPT}
+
+
+def test_the_instructions_treat_found_passages_as_material() -> None:
+    flat = " ".join(INSTRUCTIONS.split())
+    assert (
+        'Passages found by searching the user\'s Stacks for the prompt may come as JSON too, under "found"'
+        in flat
+    )
+    assert "use them only where they help." in flat
