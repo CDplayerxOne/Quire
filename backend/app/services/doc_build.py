@@ -6,9 +6,9 @@ preview: the stored doc is the final text, split again, because a
 server-side fallback can continue the text after the deltas were read.
 
 The doc is written only when the build finishes, in one commit, so nothing
-partial is ever stored. Like Compose, the build reads only the picked
-sources, sent whole: no search, so nothing here settles the search scope
-(SPEC §10, open). The brief and the sources used aren't recorded yet.
+partial is ever stored. The sources go as their chunks, each with a short
+ref, as Compose's do. The build reads only picked sources; Compose and Ask
+also search (SPEC §10). The brief and the sources used aren't recorded yet.
 """
 
 import logging

@@ -54,7 +54,7 @@ docs/        SPEC.md, DESIGN.md, design/ (logo SVGs), mockups/
 
 These are open in SPEC.md §10. Don't settle them yourself in passing:
 
-- Workspace roles vs. per-doc sharing; search scope; rate limits for published docs.
+- Workspace roles vs. per-doc sharing; command palette scope; rate limits for published docs.
 
 The backend, auth, doc storage and staleness choices are settled. See "Decided" in [SPEC.md §10](docs/SPEC.md#10-decisions-and-open-questions).
 
