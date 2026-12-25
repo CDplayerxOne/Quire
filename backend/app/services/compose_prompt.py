@@ -48,7 +48,7 @@ Give each change a summary of a few words, under 100 characters and in sentence 
 case, saying what it does (for example "Intro shortened"). Prefer small, focused \
 edits to rewriting a whole block. If nothing should change, propose no changes.
 
-In sources, use only refs given with the sources. Never invent a ref.
+In sources, use only the refs given to you with the material. Never invent a ref.
 
 Reply in the JSON the schema describes: message is one or two sentences to the user \
 saying what you proposed and why, and changes is the list."""
