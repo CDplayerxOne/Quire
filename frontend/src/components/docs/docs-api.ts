@@ -20,10 +20,23 @@ interface WorkspaceRow {
   name: string;
 }
 
+/**
+ * A Stacks chunk a text block came from (backend: BlockSource). The hash is
+ * the chunk's text as it was when the block was written, so Lens can tell
+ * whether the source still says the same thing.
+ */
+export interface BlockSource {
+  chunk_id: string;
+  source_id: string;
+  content_hash: string;
+}
+
 export interface TextBlock {
   id: string;
   type: "text";
   markdown: string;
+  /** Absent when the block isn't traced to Stacks. Kept as it came on save. */
+  sources?: BlockSource[];
 }
 
 export interface ImageBlock {
