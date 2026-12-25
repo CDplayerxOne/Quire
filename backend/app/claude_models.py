@@ -1,8 +1,8 @@
-"""The Claude models Quire uses. Model ids are written here and nowhere else.
+"""The AI models Quire uses: Claude, and Voyage AI for Stacks embeddings.
 
-Everything else imports these names, so moving a feature to another model is a
-one-line change. Ids are the exact strings the Claude API takes, with no date
-suffix.
+Model ids are written here and nowhere else. Everything else imports these
+names, so moving a feature to another model is a one-line change. Claude ids
+are the exact strings the Claude API takes, with no date suffix.
 """
 
 from dataclasses import dataclass
@@ -48,3 +48,10 @@ CHAT_REPLY = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
 # enough for a few words and costs users less (decided Dec 15). Haiku has no
 # server-side fallbacks, which titles never use.
 CHAT_TITLE = ModelSettings(model=HAIKU, max_tokens=2048, effort="low")
+
+
+# Stacks embeddings (Voyage AI), for chunks and the queries that search them.
+# Vectors are only comparable within one model and dimension, so changing either
+# means embedding every stored chunk again.
+STACKS_EMBEDDING_MODEL = "voyage-4-lite"
+STACKS_EMBEDDING_DIMENSIONS = 1024
