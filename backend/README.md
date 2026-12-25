@@ -288,7 +288,8 @@ Failures raise `EmbeddingError` without provider response bodies. No automatic r
 
 The [Voyage text embeddings API](https://docs.voyageai.com/docs/embeddings)
 uses `voyage-4-lite` here, which supports document and query modes and 1,024
-float dimensions. A future Stacks index must persist the model and dimension
+float dimensions. The model and dimension are set in `app/claude_models.py`
+with the other model ids. A future Stacks index must persist the model and dimension
 alongside the vectors and use the same space for retrieval. Do not write these
 vectors into the legacy 768-dimensional Gemini index or search that index with
 them. This adapter does not create an index, backfill data, or change search.
