@@ -115,7 +115,7 @@ def test_found_chunks_are_cited_documents_in_the_current_turn_after_the_picked_o
         "document",
         "text",
     ]
-    assert [part.get("title") for part in content[:2]] == ["First", "Second"]
+    assert [part.get("title") for part in content[:2]] == [s["title"] for s in picked]
     assert content[1]["cache_control"] == EPHEMERAL
     assert content[2]["cache_control"] == EPHEMERAL
     assert content[3] == found_document("# Danube\n\nThe Danube flows east.")
