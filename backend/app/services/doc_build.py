@@ -40,7 +40,15 @@ from ..schemas.docs import (
 from . import api_keys, claude, compose, compose_prompt, doc_build_prompt, docs
 from .api_keys import KeyBox
 from .claude import ClaudeClientFactory, ClaudeError
-from .doc_build_sections import Event, Section, SectionSplitter, SectionStart, Title, split
+from .doc_build_sections import (
+    Event,
+    Section,
+    SectionSplitter,
+    SectionStart,
+    Title,
+    plain_heading,
+    split,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +111,7 @@ _MARKER = re.compile(r"^\[sources:\s*(c\d+(?:\s*,\s*c\d+)*)?\s*\]$")
 _REF = re.compile(r"c\d+")
 # As in doc_build_sections: up to three spaces of indent, three or more marks.
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_H2 = re.compile(r"^ {0,3}##(?:[ \t]+(.*))?$")
 
 
 def _closes(line: str, fence: str) -> bool:
@@ -129,7 +138,12 @@ def _without_markers(markdown: str) -> tuple[str, list[str]]:
             refs += _REF.findall(marker.group(1) or "")
             continue
         kept.append(line)
-    return "\n".join(kept).strip(), refs
+    markdown = "\n".join(kept).strip()
+    # A "##" with no heading text and nothing under it is no section, as in
+    # doc_build_sections; without this its marker would have kept it.
+    if (bare := _H2.match(markdown)) and not plain_heading(bare.group(1) or ""):
+        markdown = ""
+    return markdown, refs
 
 
 def take_sources(
