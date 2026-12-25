@@ -1,9 +1,11 @@
 """Search a workspace's Stacks by meaning, for Compose and Ask (SPEC §10, AI search scope).
 
 The query is embedded with Voyage AI as a query and compared with the
-indexed chunks of one workspace by cosine distance (the HNSW index on
-stacks_chunk.embedding). Only vectors made with the current embedding model
-count. Search never looks outside the workspace it's given.
+indexed chunks of one workspace by cosine distance. The chunk-id tie-break
+keeps Postgres off the HNSW index, so the ranking is exact over the
+workspace's chunks (backend/README.md, Stacks search). Only vectors made with
+the current embedding model count. Search never looks outside the workspace
+it's given.
 
 Search only adds to what the user picked, so it never fails the caller:
 with no VOYAGE_API_KEY, a Voyage failure, a query Voyage can't take or
