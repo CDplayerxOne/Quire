@@ -6,16 +6,14 @@ preview: the stored doc is the final text, split again, because a
 server-side fallback can continue the text after the deltas were read.
 
 The doc is written only when the build finishes, in one commit, so nothing
-partial is ever stored.
+partial is ever stored. The sources go as their chunks, each with a short
+ref, as Compose's do. The build reads only picked sources; Compose and Ask
+also search (SPEC §10). The brief isn't recorded yet.
 
 Claude ends each section with a `[sources: c1, c4]` line. Those lines become
 the block's sources (the chunks it draws on, SPEC §10) and are taken out of
 the markdown, in the preview as well as the stored doc. Refs Claude wasn't
 given are dropped.
-
-Like Compose, the build reads only the picked
-sources, sent whole: no search, so nothing here settles the search scope
-(SPEC §10, open). The brief and the sources used aren't recorded yet.
 """
 
 import logging
