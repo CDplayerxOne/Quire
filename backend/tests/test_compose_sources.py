@@ -23,10 +23,13 @@ from app.schemas.docs import MAX_BLOCK_SOURCES
 from app.services import compose_prompt
 from app.services.api_keys import KeyBox, get_key_box
 from app.services.claude import get_claude_client_factory
+from app.services.stacks_index import get_embedding_transport
 
 from .auth_helpers import SETTINGS, FakeJwksEndpoint, SigningKey
 from .claude_fakes import ClaudeRecorder, fixture, text_stream
 from .people import Person
+from .test_compose_search import QUERY_VECTOR, indexed
+from .voyage_fakes import FakeVoyage
 
 pytestmark = pytest.mark.integration
 
@@ -285,3 +288,30 @@ def test_a_change_without_the_sources_key_is_dropped(ada: Person, recorder: Clau
     result = compose(ada, recorder, doc, source, bare, edit([]))
 
     assert [c["kind"] for c in result["changes"]] == ["edit_text"]
+
+
+def test_a_found_chunks_ref_names_that_chunk(
+    ada: Person, recorder: ClaudeRecorder, db_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Search-found chunks get refs after the picked ones (c4 here) and map to
+    # block sources the same way; a ref past the last one sent is still unknown.
+    monkeypatch.setenv("VOYAGE_API_KEY", "test-only")
+    app.dependency_overrides[get_embedding_transport] = FakeVoyage(
+        query_vector=QUERY_VECTOR
+    ).transport
+    doc, source, _ = setup(ada)
+    other = ada.request(
+        "POST",
+        f"/workspaces/{doc['workspace_id']}/stacks",
+        {"kind": "text", "title": "Found", "text": "Delta."},
+    ).json()
+    indexed(db_engine, other, 1)
+    [found_chunk] = ada.request("GET", f"/stacks/{other['id']}").json()["chunks"]
+
+    [change] = compose(ada, recorder, doc, source, insert(["c4", "c5"]))["changes"]
+
+    found = json.loads(
+        json.loads(recorder.requests[-1].content)["messages"][0]["content"][1]["text"]
+    )
+    assert [f["ref"] for f in found["found"]] == ["c4"]
+    assert change["change"]["block"]["sources"] == [named(other, found_chunk)]
