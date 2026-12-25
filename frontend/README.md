@@ -1,6 +1,6 @@
 # Quire frontend
 
-The Next.js 16 frontend for Quire (App Router, React 19, Tailwind CSS v4, TanStack Query). Read [AGENTS.md](AGENTS.md) and the root [AGENTS.md](../AGENTS.md) before changing code. The legacy RE:ZERO pages are gone; until the Docs and Stacks screens land, the app has a placeholder home page and sign-in.
+The Next.js 16 frontend for Quire (App Router, React 19, Tailwind CSS v4, TanStack Query). Read [AGENTS.md](AGENTS.md) and the root [AGENTS.md](../AGENTS.md) before changing code. The legacy RE:ZERO pages are gone. Today the app has sign-in, the Docs screens (list, read and edit), Stacks (the source list), Settings (your Claude key) and a placeholder home page. Browser code reaches FastAPI only through the `/api/backend` proxy, which forwards the `me`, `workspaces` and `docs` routes.
 
 ## Setup
 
