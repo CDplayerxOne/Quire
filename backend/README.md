@@ -146,7 +146,7 @@ Blocks (`app/schemas/docs.py`) are told apart by `type`. Each has an `id` (a UUI
 
 | `type` | Fields |
 |---|---|
-| `text` | `markdown`: one flowing chunk, up to 200,000 characters |
+| `text` | `markdown`: one flowing chunk, up to 200,000 characters; `sources`: the Stacks chunks it came from, left out when empty (see [Block sources](#block-sources)) |
 | `image` | `src`: an `https` URL of up to 2,048 characters; `alt` (default `""`) |
 | `widget` | `widget`: a slug such as `bar-chart` (lowercase letters, digits and hyphens, starting with a letter); `props`: a JSON object (default `{}`) |
 
@@ -177,9 +177,19 @@ Only a workspace's owner can see or change it and its docs, checked in one place
 
 - **Preview vs stored doc:** streamed sections are a preview. `done` is the stored doc: the final text, split again, which is what the preview showed unless something went wrong. The doc is created only when the build finishes, in one write, and also if the client leaves mid-build (the call runs on the user's key either way). Nothing partial is ever stored.
 - **Error copy:** Claude's failures use the same copy as [Generating with Claude](#generating-with-claude). Running out of tokens is "The doc got too long to write in one go. Ask for a shorter doc, or build it in parts."; a doc with no sections, more than 1,000, or a section over 200,000 characters is "Compose couldn't write this doc. Try again."; a workspace deleted mid-build is "This workspace was deleted, so the doc wasn't saved."; anything unexpected is "Couldn't build this doc. Try again."
-- **Not recorded yet:** the brief isn't kept in the doc's history, and the sources used aren't recorded per block, so built docs aren't grounded or checked for staleness yet. That needs a migration.
+- **Sources:** each section's block records the chunks it draws on (see [Block sources](#block-sources)). The brief isn't kept in the doc's history yet.
 - **Logs** record the stop reason, the error type, Claude's request id and section counts, never the key, the brief, the title, the sources or the doc.
 - **Load:** as with Compose's stream, each open build holds a server worker thread for its whole run. Moving the stream generators to async is a follow-up, due before many people use the app at once.
+
+### Block sources
+
+A text block may carry `sources`: the Stacks chunks its text came from ([SPEC §10](../docs/SPEC.md#10-decisions-and-open-questions)), stored in the block JSON, so no migration is involved.
+
+- **Shape:** a list of `{"chunk_id", "source_id", "content_hash"}`: the chunk's and its source's public ids, and the chunk's sha256 (64 lowercase hex characters) when the text was written. At most 32, each chunk once; anything else is `422`. An empty list is left out, so a block without sources reads and stores exactly as before.
+- **Who fills it:** Compose and the doc build. Claude sees each picked source's chunks with short refs (`c1`, `c2`, ... in source-id, then position order) and names the refs a change or section draws on. The server maps them back to chunks; a ref Claude wasn't given is dropped (only a count is logged), repeats are removed and the list is cut at 32.
+- **The doc build** asks Claude to end each section with a line such as `[sources: c1, c4]` (or `[sources:]`). Lines that are exactly that, outside ``` and ~~~ fences, are taken out of the markdown, in the streamed preview and the stored doc, and their refs become the block's sources. A section that was only such a line is dropped, and the preview numbers sections as the stored blocks.
+- **Manual edits keep a block's sources:** the editor sends blocks back as they came, changing only `markdown`, and `PATCH` stores `sources` as sent.
+- **Staleness** is checked by the client (Lens): a block's source is current if its source still has a chunk with that `content_hash`, and possibly stale if not (the source changed or was removed). `GET /stacks/{id}` lists each chunk's `id` and `content_hash` for this.
 
 ## Compose API
 
@@ -232,6 +242,8 @@ Compose is the AI that writes ([SPEC §3](../docs/SPEC.md#compose-right-sidebar-
 - **History** (`doc_version`) keeps, for each accepted change, the doc's revision after it, the prompt, the summary and the change as it was applied (an edit's anchor where its quote was found, an inserted block with the id it got, and a deleted block's content, which nothing else keeps). Only accepted Compose changes are recorded for now: manual edits through `PATCH` aren't, and there's no restore yet. The applied change isn't served yet; restore will need it.
 
 Deleting a doc deletes its sessions, changes and history.
+
+**Sources on changes:** Compose's schema asks every `edit_text` and `insert_block` for `sources`, the refs of the chunks its text draws on (a change without the key is dropped). An insert's new `block` carries them as [block sources](#block-sources); an edit carries them as its own `sources` (left out when empty). Accepting an edit sets the block's sources to the ones it already had, then the edit's, each chunk once, cut at 32; history keeps the applied change with its sources. A delete has none.
 
 ## Ask API
 
