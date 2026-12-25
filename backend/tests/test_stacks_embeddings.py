@@ -137,3 +137,17 @@ def test_failures_are_safe_and_not_retried(failure):
         secret not in str(exc.value)
         for secret in ["sensitive-from-provider", "sensitive-from-source", "test-only"]
     )
+
+
+@pytest.mark.parametrize("timeout, expected", [(None, 30.0), (10.0, 10.0)])
+def test_the_timeout_argument_reaches_the_http_client(timeout, expected):
+    seen = []
+
+    def serve(request):
+        seen.append(request.extensions["timeout"])
+        return httpx.Response(200, json=response([row(0)]))
+
+    extra = {} if timeout is None else {"timeout": timeout}
+    embed(["hi"], input_type="query", transport=httpx.MockTransport(serve), **extra)
+
+    assert seen == [{"connect": 5.0, "read": expected, "write": expected, "pool": expected}]

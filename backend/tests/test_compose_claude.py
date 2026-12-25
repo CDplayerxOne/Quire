@@ -10,7 +10,7 @@ import httpx2
 import pytest
 
 from app import claude_models
-from app.services.claude import ClaudeError, ComposeReply, compose_changes
+from app.services.claude import COMPOSE_UNUSABLE, ClaudeError, ComposeReply, compose_changes
 from app.services.compose_prompt import (
     INSTRUCTIONS,
     OUTPUT_SCHEMA,
@@ -284,6 +284,19 @@ def test_unusable_output_raises_unusable(response: httpx2.Response) -> None:
     assert len(recorder.requests) == 1
 
 
+def test_schema_enforcement_failed_ends_with_compose_unusable() -> None:
+    # Opus 5.6 answers 200 with this stop when the output never matched the
+    # schema. Whatever text came with it is discarded, even if it parses.
+    output = json.dumps({"message": "Done.", "changes": []})
+    recorder = ClaudeRecorder(text_stream(output, stop_reason="schema_enforcement_failed"))
+
+    with pytest.raises(ClaudeError) as raised:
+        compose(recorder)
+
+    assert raised.value.message == COMPOSE_UNUSABLE
+    assert len(recorder.requests) == 1
+
+
 def test_unusable_output_logs_the_stop_reason_and_request_id(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -476,3 +489,30 @@ def test_mid_output_fallback_that_parses_neither_way_is_unusable() -> None:
         compose(ClaudeRecorder(response))
 
     assert raised.value.message == UNUSABLE
+
+
+def test_found_passages_go_after_the_cached_doc_and_before_the_prompt() -> None:
+    recorder = ClaudeRecorder(sse_fixture("stream_compose"))
+    found_json = json.dumps({"found": [{"source_id": "s", "title": "T", "ref": "c1", "text": "x"}]})
+
+    compose_changes(
+        recorder.client(USER_KEY),
+        sources_json=None,
+        doc_json=doc_json(),
+        prompt=PROMPT,
+        found_json=found_json,
+    )
+
+    doc, found, prompt = body(recorder.requests[0])["messages"][0]["content"]
+    assert doc["cache_control"] == {"type": "ephemeral"}
+    assert found == {"type": "text", "text": found_json}
+    assert prompt == {"type": "text", "text": PROMPT}
+
+
+def test_the_instructions_treat_found_passages_as_material() -> None:
+    flat = " ".join(INSTRUCTIONS.split())
+    assert (
+        'Passages found by searching the user\'s Stacks for the prompt may come as JSON too, under "found"'
+        in flat
+    )
+    assert "use them only where they help." in flat

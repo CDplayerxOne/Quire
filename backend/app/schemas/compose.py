@@ -3,7 +3,8 @@
 A proposed change is one of three kinds. Each is stored as the payload below,
 validated before it's saved and again when it's applied:
 
-- edit_text: replace the anchored range of a text block with `markdown`;
+- edit_text: replace the anchored range of a text block with `markdown`,
+  adding `sources` (the Stacks chunks the new text draws on) to the block's;
 - insert_block: add a text block after `after_block_id` (None is the top);
 - delete_block: remove a block.
 
@@ -18,7 +19,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from .anchors import TextAnchor
-from .docs import MAX_MARKDOWN, DocRead, Text, TextBlock, _no_nul, _Strict
+from .docs import MAX_MARKDOWN, BlockSources, DocRead, Text, TextBlock, _no_nul, _Strict
 
 MAX_PROMPT = 4_000
 MAX_SOURCES = 20
@@ -39,8 +40,8 @@ Summary = Annotated[
 class ComposeRequest(_Strict):
     """One prompt to Compose, with the Stacks sources it may use.
 
-    Compose sees only the sources picked here (none is fine). `session_id`
-    adds the changes to an earlier session of the same doc.
+    Compose reads the sources picked here (none is fine), plus what Stacks
+    search finds for the prompt. `session_id` adds the changes to an earlier session of the same doc.
     """
 
     prompt: Prompt
@@ -59,6 +60,8 @@ class EditText(_Strict):
     anchor: TextAnchor
     # Replaces anchor.quote; empty removes it.
     markdown: Text = Field(max_length=MAX_MARKDOWN)
+    # Left out when empty, so changes without sources read as before.
+    sources: BlockSources = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class InsertBlock(_Strict):

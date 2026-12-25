@@ -14,6 +14,7 @@ from app.services.ask_prompt import (
     AskChunk,
     AskSource,
     documents,
+    found_documents,
     question_text,
 )
 from app.services.claude import AskReply, AskStopped, ClaudeError, answer_question
@@ -285,3 +286,32 @@ def test_logs_carry_no_key_question_doc_or_answer(caplog: pytest.LogCaptureFixtu
     ours = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("app"))
     for secret in (USER_KEY, QUESTION, "First chunk.", "Stacks holds the sources"):
         assert secret not in ours
+
+
+def test_the_instructions_treat_found_passages_as_material() -> None:
+    flat = " ".join(INSTRUCTIONS.split())
+    assert "Passages found by searching the user's Stacks for the question may come" in flat
+    assert "worth using only where they help." in flat
+
+
+def test_a_found_chunk_is_its_own_document_cut_from_its_own_offsets() -> None:
+    chunk_id = uuid.uuid4()
+    found = AskSource(
+        id=uuid.uuid4(),
+        title="Rivers",
+        text="The Danube flows east.",
+        chunks=(AskChunk(id=chunk_id, start=40, end=62),),
+        text_start=40,
+    )
+
+    assert found_documents([found]) == [
+        {
+            "type": "document",
+            "source": {
+                "type": "content",
+                "content": [{"type": "text", "text": "The Danube flows east."}],
+            },
+            "title": "Rivers",
+            "citations": {"enabled": True},
+        }
+    ]

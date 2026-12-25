@@ -3,10 +3,12 @@
 Compose never writes to the doc. It stores ProposedChanges, which the user
 accepts or rejects one by one.
 
-Compose sees only the sources the user picked, sent whole. There's no search
-or ranking, so nothing here settles the search scope (SPEC §10, open), and it
-doesn't need the Stacks index. The cap on their size keeps each request's
-cost on the user's own key reasonable.
+Compose reads the sources the user picked, sent whole as their chunks, and
+also searches the rest of the doc's workspace in Stacks for the prompt
+(stacks_search, SPEC §10 "AI search scope"): up to 8 found chunks go after
+the cached doc, so search never changes the cached prefix. If search can't
+run, Compose uses the picked sources only. The cap on the picked sources'
+size keeps each request's cost on the user's own key reasonable.
 
 What Claude returns is untrusted data. Every change is checked against the
 doc as it was sent: a change that names a block the doc doesn't have, quotes
@@ -25,6 +27,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import func
 from sqlmodel import Session, col, select
@@ -53,7 +56,7 @@ from ..schemas.compose import (
     Summary,
 )
 from ..schemas.docs import MAX_BLOCK_SOURCES, Blocks, BlockSource, TextBlock
-from . import api_keys, claude, compose_prompt, docs
+from . import api_keys, claude, compose_prompt, docs, stacks_search
 from .anchors import AnchorRangeError, anchor_at, reanchor
 from .api_keys import KeyBox
 from .claude import ClaudeClientFactory, ClaudeError
@@ -115,6 +118,7 @@ class _RawEdit(_Raw):
     block_id: uuid.UUID = Field(strict=False)
     quote: str
     replacement: str
+    sources: list[str]
     summary: Summary
 
 
@@ -122,6 +126,7 @@ class _RawInsert(_Raw):
     kind: Literal["insert_block"]
     after_block_id: uuid.UUID | None = Field(strict=False)
     markdown: str
+    sources: list[str]
     summary: Summary
 
 
@@ -217,45 +222,98 @@ def _session_for_doc(
     return compose_session
 
 
-def _usable(raw: Any, blocks: list[dict[str, Any]]) -> _Usable | None:
-    """The stored form of one change Claude proposed, or None if it doesn't fit the doc."""
+def block_sources(
+    refs: list[str], chunk_refs: dict[str, compose_prompt.ChunkRef]
+) -> tuple[list[BlockSource], int]:
+    """The chunks that refs name, in order, without repeats, at most MAX_BLOCK_SOURCES.
+
+    Refs Claude wasn't given are dropped, not the change: the text may still be
+    good, it just can't claim those sources. Returns the count dropped too.
+    """
+    found: list[BlockSource] = []
+    seen: set[uuid.UUID] = set()
+    unknown = 0
+    for ref in refs:
+        named = chunk_refs.get(ref)
+        if named is None:
+            unknown += 1
+            continue
+        if named.chunk_id in seen:
+            continue
+        seen.add(named.chunk_id)
+        found.append(
+            BlockSource(
+                chunk_id=named.chunk_id,
+                source_id=named.source_id,
+                content_hash=named.content_hash,
+            )
+        )
+    return found[:MAX_BLOCK_SOURCES], unknown
+
+
+def merged_sources(existing: list[Any], added: list[BlockSource]) -> list[dict[str, Any]]:
+    """A block's sources with `added` after them, without repeated chunks, capped."""
+    result = list(existing)
+    seen = {item.get("chunk_id") for item in existing if isinstance(item, dict)}
+    for item in added:
+        dumped = item.model_dump(mode="json")
+        if dumped["chunk_id"] not in seen:
+            seen.add(dumped["chunk_id"])
+            result.append(dumped)
+    return result[:MAX_BLOCK_SOURCES]
+
+
+def _usable(
+    raw: Any, blocks: list[dict[str, Any]], chunk_refs: dict[str, compose_prompt.ChunkRef]
+) -> tuple[_Usable | None, int]:
+    """The stored form of one change Claude proposed, or None if it doesn't fit the doc.
+
+    Also returns how many of its chunk refs were unknown and dropped.
+    """
     try:
         change = _RAW_CHANGE.validate_python(raw)
     except ValidationError:
-        return None
+        return None, 0
+    unknown = 0
     by_id = {block["id"]: block for block in blocks}
     payload: ChangePayload
     try:
         if isinstance(change, _RawEdit):
             block = by_id.get(str(change.block_id))
             if block is None or block["type"] != "text" or not change.quote:
-                return None
+                return None, 0
             markdown = block.get("markdown", "")
             start = markdown.find(change.quote)
             # Exactly once, counting overlapping repeats, or the range is ambiguous.
             if start == -1 or markdown.find(change.quote, start + 1) != -1:
-                return None
+                return None, 0
             anchor = anchor_at(change.block_id, markdown, start, start + len(change.quote))
-            payload = EditText(anchor=anchor, markdown=change.replacement)
+            sources, unknown = block_sources(change.sources, chunk_refs)
+            payload = EditText(anchor=anchor, markdown=change.replacement, sources=sources)
         elif isinstance(change, _RawInsert):
             if change.after_block_id is not None and str(change.after_block_id) not in by_id:
-                return None
+                return None, 0
             if not change.markdown.strip():
-                return None
+                return None, 0
+            sources, unknown = block_sources(change.sources, chunk_refs)
             # A fresh id: Claude never chooses a block's id.
-            new_block = TextBlock(id=uuid.uuid4(), type="text", markdown=change.markdown)
+            new_block = TextBlock(
+                id=uuid.uuid4(), type="text", markdown=change.markdown, sources=sources
+            )
             payload = InsertBlock(after_block_id=change.after_block_id, block=new_block)
         else:
             if str(change.block_id) not in by_id:
-                return None
+                return None, 0
             payload = DeleteBlock(block_id=change.block_id)
     except (AnchorRangeError, ValidationError):
-        return None
-    return _Usable(payload=payload, summary=change.summary)
+        return None, 0
+    return _Usable(payload=payload, summary=change.summary), unknown
 
 
 def _usable_changes(
-    output: dict[str, Any], blocks: list[dict[str, Any]]
+    output: dict[str, Any],
+    blocks: list[dict[str, Any]],
+    chunk_refs: dict[str, compose_prompt.ChunkRef],
 ) -> tuple[str, list[_Usable]]:
     message = output.get("message")
     raw_changes = output.get("changes")
@@ -263,7 +321,15 @@ def _usable_changes(
         logger.warning("Compose output is missing its message or changes")
         raise ClaudeError(claude.COMPOSE_UNUSABLE)
     considered = raw_changes[: compose_prompt.MAX_CHANGES]
-    usable = [change for raw in considered if (change := _usable(raw, blocks)) is not None]
+    usable: list[_Usable] = []
+    unknown_refs = 0
+    for raw in considered:
+        change, unknown = _usable(raw, blocks, chunk_refs)
+        unknown_refs += unknown
+        if change is not None:
+            usable.append(change)
+    if unknown_refs:
+        logger.info("Compose dropped %d unknown chunk refs", unknown_refs)
     dropped = len(raw_changes) - len(usable)
     if dropped:
         logger.info("Compose dropped %d of %d proposed changes", dropped, len(raw_changes))
@@ -315,12 +381,15 @@ class Prepared:
     blocks: list[dict[str, Any]]
     revision: int
     session_pk: int | None
+    # Every source the request carries (picked and found), as each change records them.
     picked: list[dict[str, str]]
     sources_json: str | None
-    # What each chunk ref in sources_json names, for checking what Claude cites.
+    # What each chunk ref in sources_json and found_json names, for checking what Claude cites.
     chunk_refs: dict[str, compose_prompt.ChunkRef]
     doc_json: str
     prompt: str
+    # Chunks search found outside the picked sources, or None when it found none.
+    found_json: str | None
     # Kept out of reprs, so it can't show in a traceback or a log line.
     api_key: str = field(repr=False)
 
@@ -332,13 +401,15 @@ def prepare(
     doc: Doc,
     workspace: Workspace,
     body: ComposeRequest,
+    transport: httpx.BaseTransport | None = None,
 ) -> Prepared:
-    """Check a Compose request and gather what the call needs. Nothing is sent yet.
+    """Check a Compose request and gather what the call needs, search included. Nothing is sent yet.
 
     Raises StacksSourceNotFoundError, SourcesTooLongError,
     ComposeSessionNotFoundError, DocTooLongError, KeyNotSavedError or
-    UndecryptableKeyError. Ends the read, so no transaction stays open while
-    Claude works.
+    UndecryptableKeyError. Search failures never raise. Ends the read, so no
+    transaction stays open while Voyage or Claude works. `transport` is
+    Voyage's (tests replace it).
     """
     assert doc.id is not None and workspace.id is not None
     # Copied out: the rollback below expires every loaded row.
@@ -358,7 +429,22 @@ def prepare(
         key=lambda item: item["id"],
     )
     texts, chunk_refs = chunked_sources(session, sources)
+    picked_pks = {source.id for source in sources if source.id is not None}
     session.rollback()
+    found = stacks_search.search(
+        session, workspace_id, body.prompt, exclude_source_ids=picked_pks, transport=transport
+    )
+    found_refs = []
+    for chunk in found:
+        ref = f"c{len(chunk_refs) + 1}"
+        chunk_refs[ref] = compose_prompt.ChunkRef(
+            chunk_id=chunk.chunk_id, source_id=chunk.source_id, content_hash=chunk.content_hash
+        )
+        found_refs.append((ref, chunk))
+    # A change records every source it was given: the picked ones, then those search
+    # found chunks in (each once), sorted by id.
+    found_sources = {str(chunk.source_id): chunk.source_content_hash for chunk in found}
+    recorded = picked + [{"id": i, "content_hash": h} for i, h in found_sources.items()]
     return Prepared(
         doc_id=doc_id,
         doc_public_id=doc_public_id,
@@ -367,11 +453,12 @@ def prepare(
         blocks=blocks,
         revision=revision,
         session_pk=session_pk,
-        picked=picked,
+        picked=sorted(recorded, key=lambda item: item["id"]),
         sources_json=compose_prompt.sources_context(texts) if texts else None,
         chunk_refs=chunk_refs,
         doc_json=doc_json,
         prompt=body.prompt,
+        found_json=compose_prompt.found_context(found_refs) if found_refs else None,
         api_key=api_key,
     )
 
@@ -387,6 +474,7 @@ def call(
         sources_json=prepared.sources_json,
         doc_json=prepared.doc_json,
         prompt=prepared.prompt,
+        found_json=prepared.found_json,
         on_progress=on_progress,
     )
 
@@ -398,7 +486,7 @@ def store(session: Session, prepared: Prepared, reply: claude.ComposeReply) -> C
     if the doc was deleted meanwhile, or ComposeSessionNotFoundError if the
     session was.
     """
-    message, usable = _usable_changes(reply.output, prepared.blocks)
+    message, usable = _usable_changes(reply.output, prepared.blocks, prepared.chunk_refs)
     doc_id = prepared.doc_id
 
     # FOR SHARE: the doc can't be deleted while its changes are written.
@@ -470,6 +558,7 @@ def propose(
     doc: Doc,
     workspace: Workspace,
     body: ComposeRequest,
+    transport: httpx.BaseTransport | None = None,
 ) -> ComposeResponse:
     """Ask Claude for changes to `doc` and store the ones that fit, in one request.
 
@@ -479,7 +568,7 @@ def propose(
     Claude fails or proposes nothing usable; DocNotFoundError if the doc was
     deleted meanwhile.
     """
-    prepared = prepare(session, box, user_id, doc, workspace, body)
+    prepared = prepare(session, box, user_id, doc, workspace, body, transport)
     return store(session, prepared, call(make_client, prepared))
 
 
@@ -528,6 +617,10 @@ def _applied(
             raise ChangeNoLongerFitsError
         spliced = markdown[: anchor.start] + payload.markdown + markdown[anchor.end :]
         result[index] = {**blocks[index], "markdown": spliced}
+        sources = merged_sources(list(blocks[index].get("sources", [])), payload.sources)
+        # Set only when there are some, so a block without sources reads as before.
+        if sources:
+            result[index]["sources"] = sources
         applied = payload.model_copy(update={"anchor": anchor}).model_dump(mode="json")
     elif isinstance(payload, InsertBlock):
         if payload.after_block_id is None:
