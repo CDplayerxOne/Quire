@@ -8,7 +8,7 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 
 
-def test_app_imports_without_provider_keys() -> None:
+def test_app_imports_without_any_ai_provider_key() -> None:
     # A fresh interpreter, because this test process has already imported the app.
     env = {
         key: value

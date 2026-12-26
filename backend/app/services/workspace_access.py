@@ -5,7 +5,8 @@ per-doc sharing is still open (SPEC §10), so every new route checks access
 here and that answer changes in one place.
 
 Anything the user can't use is reported as not found, so ids of other people's
-workspaces, docs and sources can't be probed. (Legacy RE:ZERO routes answer 403.)
+workspaces, docs and sources can't be probed. (The older workspace routes in
+routers/workspaces.py still answer 403.)
 """
 
 import uuid

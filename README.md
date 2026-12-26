@@ -4,7 +4,7 @@
 
 Quire is built for reading first. A doc should feel like a well-formatted Claude response, not a database page: one calm column, with rich text, images and live HTML widgets. Students use it to turn course material into study guides. Developers use it to keep specs, progress and repository docs in one place.
 
-> **Status: being rebuilt.** This repository started as **RE:ZERO**, a workspace-based chat and RAG app, and is now becoming Quire. The product and design are settled (see the documents below), but most of the running code is still RE:ZERO. The setup instructions further down describe that code.
+> **Status: being rebuilt.** This repository started as **RE:ZERO**, a workspace-based chat and RAG app, and is now becoming Quire. The product and design are settled (see the documents below). RE:ZERO's chat and file features are gone; its users and workspaces remain while Quire's docs, Stacks and Compose are built on them. The setup instructions further down describe the code as it runs today.
 
 ## How Quire works
 
@@ -33,16 +33,14 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 | Frontend | Next.js 16, React 19, Tailwind v4, TanStack Query | Same, styled with the Quire design system |
 | Backend | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 (kept) |
 | Auth | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs |
-| AI | Claude API with each user's own key for chat replies and titles; Google Gemini for the legacy chat's embeddings; a Voyage AI `embed()` for Stacks, not yet called | Claude API, bring your own key; Voyage AI embeddings for Stacks |
+| AI | Claude API with each user's own key for Compose's proposed doc changes; Voyage AI embeddings for Stacks sources | Claude API, bring your own key; Voyage AI embeddings for Stacks |
 
 ## Current implementation (RE:ZERO)
 
-These pieces exist today in the backend. Some will carry over into Stacks. The RE:ZERO pages that used them (dashboard, workspace chat, files and clips) have been removed from the frontend, so nothing calls these endpoints until Quire's own screens land.
+RE:ZERO's pages (dashboard, workspace chat, files and clips) were removed from the frontend, and its chat, message and file endpoints, their tables and the Gemini embeddings from the backend (2026-12-22). What's left of it:
 
-- **File uploads:** the client uploads files straight to S3 with presigned URLs, then tells the backend. A FastAPI background task chunks each file, embeds the chunks and stores them in Postgres with pgvector.
-- **Retrieval:** a message is embedded, and the 5 nearest chunks by cosine distance are added to the prompt along with the last 5 messages.
-- **Replies:** Claude writes chat replies and chat titles with the signed-in user's own API key (see [backend/README.md](backend/README.md#generating-with-claude)). Replies stream over server-sent events.
 - **Users:** the backend creates a user row on the first request that carries a valid Better Auth token (`GET /me` returns it).
+- **Workspaces:** the `/workspaces` routes, which still answer `403` (not `404`) for a workspace that isn't yours.
 
 ## Running the current code
 
@@ -55,7 +53,6 @@ Install the following before starting the application:
 - PostgreSQL with the `pgvector` extension
 - An AWS S3 bucket
 - A Google OAuth client for sign-in (see [frontend/README.md](frontend/README.md#sign-in-better-auth))
-- A Google Gemini API key, only to embed uploaded files (chat replies use each user's own Claude API key)
 
 ### Setup
 
@@ -135,7 +132,7 @@ Create [backend/.env](backend/.env) with your local database and service credent
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
 BETTER_AUTH_URL=http://localhost:3000
-GENAI_API_KEY=...
+VOYAGE_API_KEY=...
 API_KEY_ENCRYPTION_KEYS=...
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
@@ -143,7 +140,7 @@ AWS_REGION=us-east-1
 BUCKET_NAME=your-s3-bucket
 ```
 
-Update `DATABASE_URL` and the service credentials for your environment. `GENAI_API_KEY` is only needed to embed uploaded files; the API starts without it. The AWS variables use the standard names recognized by boto3. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; generate one with the command in [backend/README.md](backend/README.md#claude-api-keys).
+Update `DATABASE_URL` and the service credentials for your environment. Claude calls use each person's own saved API key, so there's no Claude key here. `VOYAGE_API_KEY` is the server's own key for embedding Stacks sources; without it the API still starts, sources are still saved, and their status says indexing isn't set up. The AWS variables use the standard names recognized by boto3. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; generate one with the command in [backend/README.md](backend/README.md#claude-api-keys).
 
 Apply the existing database migrations:
 
@@ -209,4 +206,4 @@ Open [http://localhost:3000](http://localhost:3000). The backend API runs at [ht
 
 If the backend cannot connect to PostgreSQL, verify that PostgreSQL is running, the `rezero` database exists, the `DATABASE_URL` in [backend/.env](backend/.env) is correct, and the `vector` extension is enabled.
 
-If authentication or file uploads fail, verify the `BETTER_AUTH_URL`, Gemini, and S3 values in [backend/.env](backend/.env) and the sign-in values in [frontend/.env.local](frontend/.env.local).
+If authentication or PDF uploads fail, verify the `BETTER_AUTH_URL` and S3 values in [backend/.env](backend/.env) and the sign-in values in [frontend/.env.local](frontend/.env.local).

@@ -25,7 +25,6 @@ Create a PostgreSQL database named `rezero` with the `pgvector` extension. See t
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/rezero
 BETTER_AUTH_URL=http://localhost:3000
-GENAI_API_KEY=...
 VOYAGE_API_KEY=...
 API_KEY_ENCRYPTION_KEYS=...
 AWS_ACCESS_KEY_ID=...
@@ -35,7 +34,7 @@ BUCKET_NAME=your-s3-bucket
 APP_ENV=development
 ```
 
-`GENAI_API_KEY` is only used to embed uploaded files with Gemini; the API starts without it, and replies and titles come from Claude with each user's own key. `BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; see [Claude API keys](#claude-api-keys) to generate one. `APP_ENV=development` turns on the interactive API documentation; leave `APP_ENV` unset in production, where `/docs`, `/redoc` and `/openapi.json` then answer `404`.
+Claude calls use each user's own saved key, never one from the environment. `BETTER_AUTH_URL` is where the Next.js app (and Better Auth) runs. See [Auth](#auth) for the other auth settings, which have working defaults. `API_KEY_ENCRYPTION_KEYS` encrypts the Claude API keys people save; see [Claude API keys](#claude-api-keys) to generate one. `APP_ENV=development` turns on the interactive API documentation; leave `APP_ENV` unset in production, where `/docs`, `/redoc` and `/openapi.json` then answer `404`.
 
 Run the migrations before starting the API: it never creates or changes tables itself, so a new or out-of-date database needs `alembic upgrade head` first. On Windows:
 
@@ -125,14 +124,11 @@ Fernet doesn't bind a ciphertext to its row, so someone who can write to the dat
 
 ## Generating with Claude
 
-Chat replies and chat titles are written by Claude with the signed-in user's saved key. Which model each uses, its `max_tokens` and its effort are set in `app/claude_models.py` (`CHAT_REPLY` on Opus, `CHAT_TITLE` on Haiku).
+Every Claude call uses the signed-in user's saved key (`app/services/claude.py`). Which model each feature uses, its `max_tokens` and its effort are set in `app/claude_models.py`. [Compose](#compose-api) is the only caller today. RE:ZERO's chat routes (`/chats`, `/messages`, `/files`) and their tables were removed on 2026-12-22. `stream_reply` and `write_title` (with `CHAT_REPLY` on Opus and `CHAT_TITLE` on Haiku) are kept, with their tests, for the streamed doc build and Ask to reuse.
 
-- **`POST /messages`** loads the user's key before it starts streaming. No saved key is `409` ("Add your Claude API key in settings to use AI."); a key no encryption key can read is `409` ("Your saved key can't be read. Save it again."). The chat must be in the named workspace and the workspace must be the user's, or it's `404`. The reply then streams as server-sent events: unnamed events carry text (one `data:` line per line of text), and the stream ends with `event: close` (the stored messages' ids) or `event: error`, whose data is fixed copy for the user, such as "Claude is busy right now. Try again in a moment." The prompt and reply are stored only when the reply completes.
-- **Chat titles:** `POST /chats/{workspace_id}` with a `prompt` asks Claude for a title in the background. Without a saved key, or if Claude declines or fails, the chat keeps its name.
-- **Refusals and fallbacks:** replies opt into the API's server-side fallbacks (beta `server-side-fallback-2026-07-01`, `fallbacks: "default"`). When a safety classifier declines a request, the API re-runs it in the same call on the model Anthropic recommends for that kind of refusal, and that re-run is billed to the user's key at that model's rates. If every model declines, the stream ends with "Claude declined to answer this. Try rewording it." Titles don't use fallbacks; a declined title just keeps the chat's name.
+- **Errors** become fixed copy for the user, such as "Claude didn't accept your API key. Update it in settings." or "Claude is busy right now. Try again in a moment.", never the API's own message. No saved key is `409` ("Add your Claude API key in settings to use AI."); a key no encryption key can read is `409` ("Your saved key can't be read. Save it again."), both before anything is sent.
+- **Refusals and fallbacks:** streamed calls opt into the API's server-side fallbacks (beta `server-side-fallback-2026-07-01`, `fallbacks: "default"`). When a safety classifier declines a request, the API re-runs it in the same call on the model Anthropic recommends for that kind of refusal, and that re-run is billed to the user's key at that model's rates. If every model declines, the user sees "Claude declined to answer this. Try rewording it." `write_title` doesn't use fallbacks.
 - Logs record the error type and Claude's request id, never the key, the prompt or the API's error message.
-
-Retrieval still embeds the query with Gemini (`app/services/embeddings.py`, the only module that imports `google-genai`), and only when the workspace has chunks.
 
 ## Docs API
 
@@ -156,7 +152,7 @@ Blocks (`app/schemas/docs.py`) are told apart by `type`. Each has an `id` (a UUI
 
 A doc holds up to 1,000 blocks with unique ids, and a title of 1 to 200 characters (trimmed). Text anywhere in a doc can't contain the NUL character (U+0000), because Postgres can't store it (`422`). Numbers in `props` must be finite.
 
-Only a workspace's owner can see or change it and its docs, checked in one place (`app/services/workspace_access.py`) because roles and sharing are still open (SPEC §10). A workspace or doc that isn't yours answers `404`, the same as one that doesn't exist, so ids can't be probed. The older RE:ZERO routes answer `403` instead. Deleting a workspace deletes its docs.
+Only a workspace's owner can see or change it and its docs, checked in one place (`app/services/workspace_access.py`) because roles and sharing are still open (SPEC §10). A workspace or doc that isn't yours answers `404`, the same as one that doesn't exist, so ids can't be probed. The older workspace routes (`GET`, `PATCH` and `DELETE /workspaces/{id}`) still answer `403` instead. Deleting a workspace deletes its docs.
 
 ## Compose API
 
@@ -183,7 +179,7 @@ Compose is the AI that writes ([SPEC §3](../docs/SPEC.md#compose-right-sidebar-
 - **Other fields:** a change also has `id`, `session_id`, `doc_id`, `position`, `prompt`, `status` (`proposed`, `accepted` or `rejected`), `base_revision` (the doc's revision when Compose read it), `created_at` and `decided_at`.
 - **Checking what Claude proposes:** Claude replies with structured output (`app/services/compose_prompt.py`, `OUTPUT_SCHEMA`), quoting the text an edit replaces rather than giving offsets. The server keeps at most 10 changes and drops any that names a block the doc doesn't have, edits a block that isn't text, quotes text that isn't in its block exactly once, inserts after an unknown block, or fails validation. If Claude proposed changes and none fit, it's `502` ("Compose couldn't propose a change this time. Try again.") and nothing is stored. Proposing no changes is a normal `201`.
 - **Errors:** no saved key is `409` ("Add your Claude API key in settings to use AI."), an unreadable one `409` ("Your saved key can't be read. Save it again."), both before anything is sent. Claude's failures are `502` with the same fixed copy as [Generating with Claude](#generating-with-claude) (key rejected, billing, rate limit, busy, unreachable, declined), and nothing is stored. A reply cut off at `max_tokens`, one whose schema couldn't be enforced, or one that isn't a JSON object is `502` with the "couldn't propose" copy.
-- **The call** (`app/services/claude.py`, `compose_changes`): one streamed request with `COMPOSE` from `app/claude_models.py` (Opus, effort `medium`, up to 64,000 tokens) and its own 120-second timeout (`COMPOSE_TIMEOUT`, for connecting and for each gap between streamed events, so a call that keeps streaming can take longer in total), with server-side fallbacks as for chat replies. Each change records the model that answered: a fallback model if one ran, otherwise `COMPOSE`'s. No database transaction is open while it runs. The Next.js proxy gives up after 30 seconds, so the Compose screen will need streaming or a longer timeout for this route.
+- **The call** (`app/services/claude.py`, `compose_changes`): one streamed request with `COMPOSE` from `app/claude_models.py` (Opus, effort `medium`, up to 64,000 tokens) and its own 120-second timeout (`COMPOSE_TIMEOUT`, for connecting and for each gap between streamed events, so a call that keeps streaming can take longer in total), with server-side fallbacks (see [Generating with Claude](#generating-with-claude)). Each change records the model that answered: a fallback model if one ran, otherwise `COMPOSE`'s. No database transaction is open while it runs. The Next.js proxy gives up after 30 seconds, so the Compose screen will need streaming or a longer timeout for this route.
 - **Prompt caching:** the request is laid out fixed instructions, then the picked sources (system), then the doc and then the prompt (user). Breakpoints sit on the sources and on the doc, so a second prompt about the same doc and sources reads both from the cache. The doc and sources are sent as JSON strings, sorted by id, so the same picks give the same bytes and their text can't break out of a wrapper and pose as instructions.
 - **Logs** record the stop reason, the error type, Claude's request id and how many changes were dropped. Never the key, the prompt, the doc, the sources, the changes or the API's error message.
 - **Accepting** applies the change to the doc as it is now, which may be later than `base_revision`:
@@ -356,8 +352,9 @@ uses `voyage-4-lite` here, which supports document and query modes and 1,024
 float dimensions. The model and dimension are set in `app/claude_models.py`
 with the other model ids. A future Stacks index must persist the model and dimension
 alongside the vectors and use the same space for retrieval. Do not write these
-vectors into the legacy 768-dimensional Gemini index or search that index with
-them. This adapter does not create an index, backfill data, or change search.
+vectors into another model's index or search one with them (the older Gemini
+index was removed on 2026-12-22). This adapter does not create an index,
+backfill data, or change search.
 
 ### Stacks index
 

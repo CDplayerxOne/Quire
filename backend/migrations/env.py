@@ -6,11 +6,10 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, pool
 from sqlmodel import SQLModel
 
+# app.db.models is imported for its side effect: registering the tables on
+# SQLModel.metadata so autogenerate can see them.
+import app.db.models  # noqa: F401
 from app.db.migration_filters import include_object
-
-# Imported for their side effect: registering the tables on SQLModel.metadata
-# so autogenerate can see them.
-from app.db.models import File, User, Workspace  # noqa: F401
 
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 
