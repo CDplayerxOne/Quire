@@ -188,3 +188,11 @@ def test_a_section_with_only_a_marker_is_dropped(ada: Person, recorder: ClaudeRe
         ("section_start", {"index": 0, "heading": "One"}),
         ("section", {"index": 0, "heading": "One", "markdown": "## One\n\nText."}),
     ]
+
+
+def test_a_bare_heading_left_with_only_a_marker_is_dropped() -> None:
+    # A "##" with no heading text and no body is no section (doc_build_sections);
+    # stripping its marker mustn't turn it into a block of "##".
+    assert take_sources("## \n[sources: c1]", REFS) == ("", [source("c1")])
+    assert take_sources("## **\n\n[sources:]", REFS) == ("", [])
+    assert take_sources("## Heading\n[sources:]", REFS) == ("## Heading", [])
