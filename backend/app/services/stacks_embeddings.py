@@ -6,10 +6,13 @@ from typing import Literal
 
 import httpx
 
-MODEL = "voyage-4-lite"
-DIMENSIONS = 1024
+from ..claude_models import STACKS_EMBEDDING_DIMENSIONS as DIMENSIONS
+from ..claude_models import STACKS_EMBEDDING_MODEL as MODEL
+from .stacks_chunks import MAX_CHUNK_CHARS
+
 MAX_BATCH = 32
-MAX_TEXT_LENGTH = 2000
+# Every chunk fits; a longer text is refused rather than truncated.
+MAX_TEXT_LENGTH = MAX_CHUNK_CHARS
 
 
 class EmbeddingError(RuntimeError):
