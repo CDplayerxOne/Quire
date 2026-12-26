@@ -143,7 +143,7 @@ Use sentence case everywhere. No all-caps labels, and no eyebrow labels above he
 ## Components
 
 ### Rail
-64px wide, `--q-ground`, 1px right border in `--q-line-subtle`. The logo sits at the top (30px). **Docs** and **Stacks** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom. Active button: `--q-surface-4` background with a `--q-text` icon. Inactive: `--q-text-muted` icon. Icons (lucide, 20px, stroke 1.6): Docs is `FileText` and Stacks is `Archive`.
+64px wide, `--q-ground`, 1px right border in `--q-line-subtle`. The logo sits at the top (30px). **Docs** and **Stacks** are 44px round buttons, centered vertically as a group. The account avatar is at the bottom; it opens a small disclosure above it (`--q-surface-3`, 1px `--q-line` border, radius 12) with **Settings** and **Sign out**, each 44px tall. Escape closes it and returns focus to the avatar; a click outside also closes it. Settings and Sign out ask before leaving unsaved changes, like the rail's links. Active button: `--q-surface-4` background with a `--q-text` icon. Inactive: `--q-text-muted` icon. Icons (lucide, 20px, stroke 1.6): Docs is `FileText` and Stacks is `Archive`.
 
 ### Top bar
 Always visible. Left to right: workspace switcher (name + chevron), **New doc** (outline button), the current location in muted text, then the actions for the current context (read mode: Lens, Edit toggle, Publish, Compose).

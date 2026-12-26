@@ -33,7 +33,7 @@ Quire is built for reading first. A doc should feel like a well-formatted Claude
 | Frontend | Next.js 16, React 19, Tailwind v4, TanStack Query | Same, styled with the Quire design system |
 | Backend | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 | FastAPI, SQLModel, Alembic, Postgres + pgvector, S3 (kept) |
 | Auth | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs | Better Auth in Next.js with Google sign-in; FastAPI verifies its signed JWTs |
-| AI | Claude API with each user's own key for chat replies and titles; Google Gemini for embeddings only | Claude API, bring your own key; embeddings provider to be decided |
+| AI | Claude API with each user's own key for chat replies and titles; Google Gemini for the legacy chat's embeddings; a Voyage AI `embed()` for Stacks, not yet called | Claude API, bring your own key; Voyage AI embeddings for Stacks |
 
 ## Current implementation (RE:ZERO)
 
