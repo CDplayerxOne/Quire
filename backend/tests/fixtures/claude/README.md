@@ -32,7 +32,7 @@ The `.sse` files hold the raw event stream, byte for byte; `tests/claude_fakes.p
 serves them with `content-type: text/event-stream`. Their events follow the API's
 documented streaming shape (`message_start`, `content_block_start`,
 `content_block_delta`, `content_block_stop`, `message_delta`, `message_stop`,
-with `ping` and `error` events where the API sends them). On `claude-opus-5-5`
+with `ping` and `error` events where the API sends them). On `claude-opus-5-6`
 thinking is always on and its text is omitted by default, so a reply starts with
 an empty `thinking` block that carries only a `signature_delta`.
 
