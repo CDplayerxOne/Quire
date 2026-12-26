@@ -17,7 +17,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, delete, select
 
 from app.auth import JwksCache, get_jwks_cache
-from app.db.models import Doc, DocVersion, User, Workspace
+from app.db.models import Doc, DocVersion, ProposedChange, User, Workspace
 from app.main import app
 from app.schemas.docs import MAX_BLOCK_SOURCES
 from app.services import compose_prompt
@@ -315,3 +315,152 @@ def test_a_found_chunks_ref_names_that_chunk(
     )
     assert [f["ref"] for f in found["found"]] == ["c4"]
     assert change["change"]["block"]["sources"] == [named(other, found_chunk)]
+
+
+# Accepting an edit drops the block's outdated chunks from the sources it cites.
+
+CHANGED = "# One\n\nAlpha.\n\n# Two\n\nBeta, rewritten.\n\n# Three\n\nGamma."
+
+
+def change_text(ada: Person, source: dict[str, Any], text: str) -> list[Any]:
+    """Change a source's text for real, and return its chunks as they are now."""
+    response = ada.request("PATCH", f"/stacks/{source['id']}", {"text": text})
+    assert response.status_code == 200, response.text
+    return list(ada.request("GET", f"/stacks/{source['id']}").json()["chunks"])
+
+
+def add_source(ada: Person, workspace: str, title: str, text: str) -> tuple[dict[str, Any], Any]:
+    response = ada.request(
+        "POST", f"/workspaces/{workspace}/stacks", {"kind": "text", "title": title, "text": text}
+    )
+    assert response.status_code == 201, response.text
+    source = response.json()
+    return source, ada.request("GET", f"/stacks/{source['id']}").json()["chunks"]
+
+
+def with_sources(ada: Person, doc: dict[str, Any], sources: list[dict[str, str]]) -> Any:
+    blocks = [BLOCKS[0], {**BLOCKS[1], "sources": sources}, BLOCKS[2]]
+    response = ada.request("PATCH", f"/docs/{doc['id']}", {"blocks": blocks})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def accepted_sources(
+    ada: Person, recorder: ClaudeRecorder, doc: dict[str, Any], source: dict[str, Any], refs: Any
+) -> Any:
+    [change] = compose(ada, recorder, doc, source, edit(refs))["changes"]
+    block = accept(ada, change["id"], doc["revision"])["doc"]["blocks"][1]
+    return block.get("sources")
+
+
+def test_accepting_an_edit_that_cites_a_changed_source_drops_its_outdated_chunks(
+    ada: Person, recorder: ClaudeRecorder
+) -> None:
+    doc, source, old = setup(ada)
+    patched = with_sources(ada, doc, [named(source, old[1])])
+    new = change_text(ada, source, CHANGED)
+    assert new[1]["content_hash"] != old[1]["content_hash"]
+
+    sources = accepted_sources(ada, recorder, patched, source, ["c2"])
+
+    assert sources == [named(source, new[1])]
+    got = ada.request("GET", f"/docs/{doc['id']}").json()["blocks"][1]["sources"]
+    assert named(source, old[1]) not in got
+
+
+def test_current_chunks_from_the_cited_source_stay(ada: Person, recorder: ClaudeRecorder) -> None:
+    doc, source, old = setup(ada)
+    patched = with_sources(ada, doc, [named(source, old[2]), named(source, old[1])])
+    new = change_text(ada, source, CHANGED)
+    # Unchanged text keeps its chunk.
+    assert named(source, new[2]) == named(source, old[2])
+
+    sources = accepted_sources(ada, recorder, patched, source, ["c2"])
+
+    assert sources == [named(source, old[2]), named(source, new[1])]
+
+
+def test_outdated_chunks_from_sources_the_edit_doesnt_cite_stay(
+    ada: Person, recorder: ClaudeRecorder
+) -> None:
+    doc, source, old = setup(ada)
+    other, other_old = add_source(ada, doc["workspace_id"], "Other", TEXT)
+    patched = with_sources(ada, doc, [named(other, other_old[1]), named(source, old[1])])
+    change_text(ada, other, CHANGED)
+    new = change_text(ada, source, CHANGED)
+
+    sources = accepted_sources(ada, recorder, patched, source, ["c2"])
+
+    assert sources == [named(other, other_old[1]), named(source, new[1])]
+
+
+def test_chunks_of_a_removed_source_stay(ada: Person, recorder: ClaudeRecorder) -> None:
+    doc, source, old = setup(ada)
+    removed, removed_chunks = add_source(ada, doc["workspace_id"], "Removed", "Delta.")
+    patched = with_sources(ada, doc, [named(removed, removed_chunks[0]), named(source, old[1])])
+    assert ada.request("DELETE", f"/stacks/{removed['id']}").status_code == 204
+    new = change_text(ada, source, CHANGED)
+
+    sources = accepted_sources(ada, recorder, patched, source, ["c2"])
+
+    assert sources == [named(removed, removed_chunks[0]), named(source, new[1])]
+
+
+def test_an_edit_without_sources_drops_nothing(ada: Person, recorder: ClaudeRecorder) -> None:
+    doc, source, old = setup(ada)
+    patched = with_sources(ada, doc, [named(source, old[1])])
+    change_text(ada, source, CHANGED)
+
+    sources = accepted_sources(ada, recorder, patched, source, [])
+
+    assert sources == [named(source, old[1])]
+
+
+def test_a_block_left_with_no_sources_reads_as_before(
+    ada: Person, recorder: ClaudeRecorder
+) -> None:
+    # Every chunk the block had is outdated, so none of its own is left: it
+    # carries the edit's chunks alone, in the usual shape.
+    doc, source, old = setup(ada)
+    patched = with_sources(ada, doc, [named(source, old[1]), named(source, old[0])])
+    new = change_text(ada, source, "# Changed\n\nAll of it.")
+    assert {c["content_hash"] for c in new}.isdisjoint({c["content_hash"] for c in old})
+
+    sources = accepted_sources(ada, recorder, patched, source, ["c1"])
+
+    assert sources == [named(source, new[0])]
+
+
+def test_another_workspaces_chunks_never_count_as_current(
+    ada: Person, recorder: ClaudeRecorder, db_engine: Engine
+) -> None:
+    # A change that names a source in another workspace (it can't come from
+    # Compose, so it's written in directly) learns nothing about that source:
+    # the block's entry from it stays, as a removed source's would.
+    doc, source, old = setup(ada)
+    elsewhere, elsewhere_chunks = add_source(ada, ada.workspace("Elsewhere"), "Far", "Delta.")
+    outdated = {
+        "chunk_id": str(uuid.uuid4()),
+        "source_id": elsewhere["id"],
+        "content_hash": "0" * 64,
+    }
+    patched = with_sources(ada, doc, [outdated])
+    [change] = compose(ada, recorder, patched, source, edit(["c1"]))["changes"]
+    with Session(db_engine) as session:
+        row = session.exec(
+            select(ProposedChange).where(ProposedChange.public_id == uuid.UUID(change["id"]))
+        ).one()
+        row.change = {
+            **row.change,
+            "sources": [*row.change["sources"], named(elsewhere, elsewhere_chunks[0])],
+        }
+        session.add(row)
+        session.commit()
+
+    block = accept(ada, change["id"], patched["revision"])["doc"]["blocks"][1]
+
+    assert block["sources"] == [
+        outdated,
+        named(source, old[0]),
+        named(elsewhere, elsewhere_chunks[0]),
+    ]

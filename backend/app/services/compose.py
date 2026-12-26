@@ -17,12 +17,15 @@ Nothing about a dropped change is logged but the count.
 
 Accepting a change applies it to the doc as it is now, not as Compose saw it:
 an edit's quote is found again the way anchors are (SPEC §10), and a change
-whose block or quote is gone no longer fits and changes nothing. The doc's
-new blocks, its history entry and the change's new status are one commit.
+whose block or quote is gone no longer fits and changes nothing. An accepted
+edit with sources also drops the block's outdated chunks from the sources it
+cites. The doc's new blocks, its history entry and the change's new status
+are one commit.
 """
 
 import logging
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
@@ -590,10 +593,38 @@ _PAYLOAD: TypeAdapter[EditText | InsertBlock | DeleteBlock] = TypeAdapter(Change
 _BLOCKS: TypeAdapter[list[Any]] = TypeAdapter(Blocks)
 
 
+def _current_hashes(
+    session: Session, workspace_id: int, source_ids: set[str]
+) -> dict[str, frozenset[str]]:
+    """The content hashes each of these sources has now, by public id.
+
+    Only sources in the doc's own workspace count. A source that was removed
+    (or is elsewhere) is left out, so nothing is dropped on its account.
+    """
+    ids = [uuid.UUID(source_id) for source_id in source_ids]
+    rows = session.exec(
+        select(StacksSource.public_id, StacksChunk.content_hash)
+        .join(StacksChunk, StacksChunk.source_id == StacksSource.id)  # type: ignore[arg-type]
+        .where(col(StacksSource.public_id).in_(ids), StacksSource.workspace_id == workspace_id)
+    ).all()
+    found: dict[str, set[str]] = {}
+    for public_id, content_hash in rows:
+        found.setdefault(str(public_id), set()).add(content_hash)
+    return {source_id: frozenset(hashes) for source_id, hashes in found.items()}
+
+
 def _applied(
-    payload: EditText | InsertBlock | DeleteBlock, blocks: list[dict[str, Any]]
+    payload: EditText | InsertBlock | DeleteBlock,
+    blocks: list[dict[str, Any]],
+    current: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The doc's blocks with the change applied, and the change as history keeps it.
+
+    An edit adds its chunks after the block's own. With `current` (the hashes
+    each source the edit cites has now), it first drops the block's chunks
+    from those sources that they no longer have, so an update clears Lens's
+    possibly-stale mark. Chunks from other sources, and from sources missing
+    from `current`, stay.
 
     History keeps the change as it was applied: an edit's anchor where its
     quote was found, an insert's block with the id it got, and a delete's
@@ -615,10 +646,15 @@ def _applied(
             raise ChangeNoLongerFitsError
         spliced = markdown[: anchor.start] + payload.markdown + markdown[anchor.end :]
         result[index] = {**blocks[index], "markdown": spliced}
-        sources = merged_sources(list(blocks[index].get("sources", [])), payload.sources)
+        existing = list(blocks[index].get("sources", []))
+        if current:
+            existing = [item for item in existing if not _outdated(item, current)]
+        sources = merged_sources(existing, payload.sources)
         # Set only when there are some, so a block without sources reads as before.
         if sources:
             result[index]["sources"] = sources
+        else:
+            result[index].pop("sources", None)
         applied = payload.model_copy(update={"anchor": anchor}).model_dump(mode="json")
     elif isinstance(payload, InsertBlock):
         if payload.after_block_id is None:
@@ -646,6 +682,13 @@ def _applied(
     return [block.model_dump(mode="json") for block in valid], applied
 
 
+def _outdated(item: Any, current: Mapping[str, frozenset[str]]) -> bool:
+    if not isinstance(item, dict):
+        return False
+    hashes = current.get(str(item.get("source_id")))
+    return hashes is not None and item.get("content_hash") not in hashes
+
+
 def _decided_read(session: Session, change: ProposedChange, doc: Doc) -> ProposedChangeRead:
     session_public_id = session.exec(
         select(ComposeSession.public_id).where(ComposeSession.id == change.session_id)
@@ -667,7 +710,8 @@ def accept(
     `change` must have been loaded FOR UPDATE, so it can't be decided twice at
     once. Raises ChangeAlreadyDecidedError, docs.StaleRevisionError if the doc
     isn't at `revision`, ChangeNoLongerFitsError, or DocNotFoundError. On any
-    of them nothing changes.
+    of them nothing changes. An edit with sources first reads the hashes its
+    sources have now (see _applied).
     """
     _undecided(session, change)
     try:
@@ -677,7 +721,12 @@ def accept(
             payload = _PAYLOAD.validate_python(change.change)
         except ValidationError:
             raise ChangeNoLongerFitsError from None
-        blocks, applied = _applied(payload, list(doc.blocks))
+        current = None
+        if isinstance(payload, EditText) and payload.sources:
+            assert workspace.id is not None
+            cited = {str(item.source_id) for item in payload.sources}
+            current = _current_hashes(session, workspace.id, cited)
+        blocks, applied = _applied(payload, list(doc.blocks), current)
     except (docs.StaleRevisionError, ChangeNoLongerFitsError):
         session.rollback()
         raise
