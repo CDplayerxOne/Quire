@@ -1,8 +1,8 @@
-"""The Claude models Quire uses. Model ids are written here and nowhere else.
+"""The AI models Quire uses: Claude, and Voyage AI for Stacks embeddings.
 
-Everything else imports these names, so moving a feature to another model is a
-one-line change. Ids are the exact strings the Claude API takes, with no date
-suffix.
+Model ids are written here and nowhere else. Everything else imports these
+names, so moving a feature to another model is a one-line change. Claude ids
+are the exact strings the Claude API takes, with no date suffix.
 """
 
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ from typing import Literal
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
-OPUS = "claude-opus-5-5"
+OPUS = "claude-opus-5-6"
 SONNET = "claude-sonnet-5-5"
 HAIKU = "claude-haiku-5-5"
 
@@ -31,6 +31,15 @@ class ModelSettings:
 
 # Per-feature settings. Compose and Ask are added here as they move to Claude.
 
+# Compose: proposes changes to the open doc from the sources the user picked.
+# Streamed, so a long proposal doesn't hit request timeouts. Effort medium is
+# the model's default, set explicitly; raising it costs users more per prompt.
+COMPOSE = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
+# Seconds the SDK waits on each step of a Compose call (the SDK default is ten
+# minutes): connecting, or a gap between streamed events. A call that keeps
+# streaming can run longer than this in total.
+COMPOSE_TIMEOUT = 120.0
+
 # Streamed chat replies: streaming leaves room for a long answer without
 # hitting request timeouts.
 CHAT_REPLY = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
@@ -39,3 +48,10 @@ CHAT_REPLY = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
 # enough for a few words and costs users less (decided Dec 15). Haiku has no
 # server-side fallbacks, which titles never use.
 CHAT_TITLE = ModelSettings(model=HAIKU, max_tokens=2048, effort="low")
+
+
+# Stacks embeddings (Voyage AI), for chunks and the queries that search them.
+# Vectors are only comparable within one model and dimension, so changing either
+# means embedding every stored chunk again.
+STACKS_EMBEDDING_MODEL = "voyage-4-lite"
+STACKS_EMBEDDING_DIMENSIONS = 1024

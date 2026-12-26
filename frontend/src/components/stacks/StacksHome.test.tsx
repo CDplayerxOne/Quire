@@ -35,6 +35,20 @@ it("reads only the chosen workspace and keeps the rail and switcher in context",
   );
 });
 
+it("links each source's title to the source", async () => {
+  serveWorkspaces();
+  server.use(
+    http.get("*/api/backend/workspaces/one/stacks", () =>
+      HttpResponse.json([{ id: "a b", title: "Class notes", kind: "text", chunk_count: 3 }]),
+    ),
+  );
+  renderWithQuery(<StacksHome workspaceId="one" />);
+  expect(await screen.findByRole("link", { name: "Class notes" })).toHaveAttribute(
+    "href",
+    "/stacks/a%20b",
+  );
+});
+
 it("falls back to an owned workspace and offers a retry when listing fails", async () => {
   serveWorkspaces();
   let count = 0;
