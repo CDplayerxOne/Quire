@@ -17,6 +17,7 @@ import {
 
 import { ASK_PANEL_ID, AskPanel } from "@/components/ask/AskPanel";
 import { useAsk } from "@/components/ask/use-ask";
+import { usePromote } from "@/components/ask/use-promote";
 import {
   currentSelection,
   useTextSelection,
@@ -181,6 +182,10 @@ function LoadedDoc({
   // panel at a time sits beside the reading column (DESIGN.md, Thread card).
   const ask = useAsk(doc.id);
   const asking = ask.isOpen;
+  // Promote turns an answer into a change for Compose's review cards.
+  const promote = usePromote(doc.id);
+  // The promoted change's card, focused once Compose shows it.
+  const focusPromoted = useRef<string | null>(null);
   // Lens shows where the doc's text came from (DESIGN.md, Lens marks). It only
   // adds marks to read mode, so it works alongside Ask and Compose.
   const [lensOn, setLensOn] = useState(false);
@@ -272,6 +277,7 @@ function LoadedDoc({
   }
 
   function openAsk(from: TextSelection | null) {
+    promote.cancel();
     ask.open(from ? { block_id: from.blockId, text: from.text } : null);
   }
 
@@ -282,6 +288,7 @@ function LoadedDoc({
 
   function closeAsk() {
     // The thread is temporary: closing stops any answer and discards it.
+    promote.cancel();
     ask.close();
     askToggleRef.current?.focus();
   }
@@ -292,6 +299,38 @@ function LoadedDoc({
     const fresh = await refetch();
     if (fresh) closeAsk();
   }
+
+  async function promoteTurn(index: number) {
+    const turn = ask.turns[index];
+    if (!turn?.answer || leavingForNewDoc || compose.running) return;
+    const result = await promote.promote(
+      index,
+      { question: turn.question, answer: turn.answer },
+      ask.quote,
+    );
+    if (!result) return;
+    // Ask and Compose are exclusive: the thread ends and the answer is reviewed
+    // as change 1 of a new session (closeAsk would move focus to its toggle).
+    ask.close();
+    compose.adopt(result, turn.question);
+    focusPromoted.current = result.changes[0]?.id ?? null;
+    setComposing(true);
+  }
+
+  // Once Compose shows a promoted change, focus its card. Child effects run
+  // first, so this comes after the panel focuses its prompt on mount.
+  useEffect(() => {
+    const id = focusPromoted.current;
+    if (id === null || !composing) return;
+    focusPromoted.current = null;
+    const promotedCard = document.getElementById(changeCardId(id));
+    if (promotedCard) {
+      promotedCard.focus();
+      promotedCard.scrollIntoView?.({ block: "nearest" });
+    } else {
+      document.getElementById(COMPOSE_PROMPT_ID)?.focus();
+    }
+  }, [composing, pending]);
 
   function closeCompose() {
     if (compose.running && !window.confirm(CLOSE_WHILE_RUNNING)) return;
@@ -562,6 +601,12 @@ function LoadedDoc({
             ask={ask}
             onClose={closeAsk}
             onReloadDoc={() => void reloadForAsk()}
+            promote={{
+              onPromote: (index) => void promoteTurn(index),
+              pendingIndex: promote.pendingIndex,
+              failed: promote.failed,
+              disabled: leavingForNewDoc,
+            }}
           />
         )}
       </div>
