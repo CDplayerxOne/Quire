@@ -1,10 +1,26 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MessageCircleQuestion } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
+import { ASK_PANEL_ID, AskPanel } from "@/components/ask/AskPanel";
+import { useAsk } from "@/components/ask/use-ask";
+import {
+  currentSelection,
+  useTextSelection,
+  type TextSelection,
+} from "@/components/ask/use-text-selection";
 import { ChangeCard, changeCardId, type Decision } from "@/components/compose/ChangeCard";
 import type { ProposedChange } from "@/components/compose/compose-api";
 import {
@@ -146,12 +162,18 @@ function LoadedDoc({
   const leavingForNewDoc = newDoc.isPending || newDoc.isSuccess;
   const titleRef = useRef<HTMLInputElement>(null);
   const composeToggleRef = useRef<HTMLButtonElement>(null);
+  const askToggleRef = useRef<HTMLButtonElement>(null);
+  const articleRef = useRef<HTMLElement>(null);
 
   const [editing, setEditing] = useState(startEditing);
   // Compose and Edit don't run at once, so an accepted change never makes
   // unsaved edits stale: Compose opens from read mode and disables Edit.
   const [composing, setComposing] = useState(false);
   const compose = useCompose(doc.id);
+  // Ask is read-only, but it's exclusive with Compose and Edit too, so one
+  // panel at a time sits beside the reading column (DESIGN.md, Thread card).
+  const ask = useAsk(doc.id);
+  const asking = ask.isOpen;
   // The version the edits started from: its revision goes with the next save.
   const [base, setBase] = useState(doc);
   const [draft, setDraft] = useState(() => draftOf(doc));
@@ -224,6 +246,28 @@ function LoadedDoc({
   function toggleCompose() {
     if (composing) closeCompose();
     else setComposing(true);
+  }
+
+  function openAsk(from: TextSelection | null) {
+    ask.open(from ? { block_id: from.blockId, text: from.text } : null);
+  }
+
+  function toggleAsk() {
+    if (asking) closeAsk();
+    else openAsk(currentSelection(articleRef.current));
+  }
+
+  function closeAsk() {
+    // The thread is temporary: closing stops any answer and discards it.
+    ask.close();
+    askToggleRef.current?.focus();
+  }
+
+  async function reloadForAsk() {
+    // The quoted text is gone from the doc: show the doc as it is now, and
+    // end the thread so a new selection can start one.
+    const fresh = await refetch();
+    if (fresh) closeAsk();
   }
 
   function closeCompose() {
@@ -354,11 +398,29 @@ function LoadedDoc({
           </Button>
         </>
       )}
+      {!editing && (
+        <Button
+          ref={askToggleRef}
+          type="button"
+          variant={asking ? "primary" : "secondary"}
+          aria-pressed={asking}
+          aria-controls={ASK_PANEL_ID}
+          disabled={leavingForNewDoc || composing}
+          // The 320px thread column needs a wide screen, as Compose does; once
+          // open it stays closable (and focus can return here) if the window narrows.
+          className={asking ? undefined : "max-lg:hidden"}
+          // Pressing it mustn't clear the selection it asks about.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleAsk}
+        >
+          Ask
+        </Button>
+      )}
       <Button
         type="button"
         variant={editing ? "primary" : "secondary"}
         aria-pressed={editing}
-        disabled={leavingForNewDoc || composing}
+        disabled={leavingForNewDoc || composing || asking}
         // Phones are read-only (SPEC §4).
         className="max-sm:hidden"
         onClick={toggleEdit}
@@ -372,7 +434,7 @@ function LoadedDoc({
           variant={composing ? "primary" : "secondary"}
           aria-pressed={composing}
           aria-controls={COMPOSE_PANEL_ID}
-          disabled={leavingForNewDoc}
+          disabled={leavingForNewDoc || asking}
           // The 400px panel needs a wide screen beside the reading column. Once
           // open it stays closable (and focus can return here) if the window narrows.
           className={composing ? undefined : "max-lg:hidden"}
@@ -431,6 +493,7 @@ function LoadedDoc({
             ) : (
               <DocArticle
                 doc={doc}
+                articleRef={articleRef}
                 changes={pending}
                 renderCard={(change, block) => (
                   <ChangeCard
@@ -449,7 +512,18 @@ function LoadedDoc({
         {composing && !editing && (
           <ComposePanel doc={doc} compose={compose} onClose={closeCompose} />
         )}
+        {asking && !editing && (
+          <AskPanel
+            doc={doc}
+            ask={ask}
+            onClose={closeAsk}
+            onReloadDoc={() => void reloadForAsk()}
+          />
+        )}
       </div>
+      {!editing && !composing && !asking && (
+        <AskAboutSelection articleRef={articleRef} onAsk={openAsk} />
+      )}
       {/* Says how each decision went; mounted with the screen so it's heard. */}
       <p aria-live="polite" className="sr-only">
         {composing ? compose.announcement : ""}
@@ -588,10 +662,13 @@ function placeOf(change: ProposedChange): string | null {
  */
 function DocArticle({
   doc,
+  articleRef,
   changes = [],
   renderCard,
 }: {
   doc: Doc;
+  /** The article, so Ask can tell which block a selection is in. */
+  articleRef?: RefObject<HTMLElement | null>;
   changes?: ProposedChange[];
   renderCard?: (change: ProposedChange, block: Block | undefined) => ReactNode;
 }) {
@@ -611,7 +688,7 @@ function DocArticle({
       : null;
 
   return (
-    <article className="flex flex-col gap-6">
+    <article ref={articleRef} className="flex flex-col gap-6">
       <h1 className={TITLE_CLASS}>{doc.title}</h1>
       {cards(null)}
       {isEmpty(doc.blocks) && changes.length === 0 ? (
@@ -619,12 +696,49 @@ function DocArticle({
       ) : (
         doc.blocks.map((block) => (
           <Fragment key={block.id}>
-            <ReadBlock block={block} />
+            {/* display: contents, so the article's gap and the cards' order hold. */}
+            <div data-block-id={block.id} data-block-type={block.type} className="contents">
+              <ReadBlock block={block} />
+            </div>
             {cards(block.id)}
           </Fragment>
         ))
       )}
       {cards("")}
     </article>
+  );
+}
+
+/**
+ * The floating Ask just above a selection in a text block (DESIGN.md, Thread
+ * card (Ask)). It watches the selection itself, so following it as the page
+ * scrolls re-renders only this button, not the whole doc.
+ */
+function AskAboutSelection({
+  articleRef,
+  onAsk,
+}: {
+  articleRef: RefObject<HTMLElement | null>;
+  onAsk: (selection: TextSelection) => void;
+}) {
+  const selection = useTextSelection(articleRef);
+  if (!selection) return null;
+  const { rect } = selection;
+  return (
+    <button
+      type="button"
+      aria-label="Ask about the selected text"
+      // Pressing it mustn't clear the selection it asks about.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => onAsk(selection)}
+      style={{
+        top: Math.max(8, rect.top - 48),
+        left: Math.max(8, rect.left + rect.width / 2),
+      }}
+      className="fixed z-40 inline-flex h-9 pointer-coarse:h-11 -translate-x-1/2 items-center gap-1.5 rounded-[10px] bg-surface-3 px-3 text-[13px] font-semibold text-fg shadow-float transition-colors hover:bg-surface-4 max-lg:hidden"
+    >
+      <MessageCircleQuestion aria-hidden="true" className="size-4" strokeWidth={1.6} />
+      Ask
+    </button>
   );
 }

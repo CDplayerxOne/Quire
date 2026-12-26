@@ -6,14 +6,21 @@ from typing import Literal
 
 import httpx
 
-MODEL = "voyage-4-lite"
-DIMENSIONS = 1024
+from ..claude_models import STACKS_EMBEDDING_DIMENSIONS as DIMENSIONS
+from ..claude_models import STACKS_EMBEDDING_MODEL as MODEL
+from .stacks_chunks import MAX_CHUNK_CHARS
+
 MAX_BATCH = 32
-MAX_TEXT_LENGTH = 2000
+# Every chunk fits; a longer text is refused rather than truncated.
+MAX_TEXT_LENGTH = MAX_CHUNK_CHARS
 
 
 class EmbeddingError(RuntimeError):
     """Safe to display: never include the source text, provider body or API key."""
+
+
+class EmbeddingsNotConfigured(EmbeddingError):
+    """This server has no usable VOYAGE_API_KEY; nothing was sent."""
 
 
 def embed(
@@ -37,7 +44,7 @@ def embed(
         raise ValueError("Each text must contain valid Unicode and 1–2000 nonblank characters.")
     key = os.getenv("VOYAGE_API_KEY", "")
     if not key or not all("!" <= c <= "~" for c in key):
-        raise EmbeddingError("Set a valid VOYAGE_API_KEY for Stacks embeddings.")
+        raise EmbeddingsNotConfigured("Set a valid VOYAGE_API_KEY for Stacks embeddings.")
 
     try:
         with httpx.Client(transport=transport, timeout=httpx.Timeout(30, connect=5)) as client:

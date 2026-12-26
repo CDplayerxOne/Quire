@@ -150,3 +150,15 @@ class DocSummary(BaseModel):
 class DocRead(DocSummary):
     workspace_id: uuid.UUID
     blocks: list[Block]
+
+
+class DocVersionRead(BaseModel):
+    """One entry in a doc's history. `revision` is the doc's revision after the change."""
+
+    id: uuid.UUID
+    revision: int
+    kind: Literal["compose"]
+    # The Compose prompt that caused it. User text: show it as text.
+    prompt: str
+    summary: str
+    created_at: datetime

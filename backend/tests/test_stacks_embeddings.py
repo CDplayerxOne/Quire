@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from app.services.stacks_embeddings import EmbeddingError, embed
+from app.services.stacks_embeddings import EmbeddingError, EmbeddingsNotConfigured, embed
 
 
 def row(index, value=0.25):
@@ -69,6 +69,22 @@ def test_invalid_credentials_never_sent(monkeypatch, key):
         embed(
             ["hi"], input_type="query", transport=httpx.MockTransport(lambda r: pytest.fail("sent"))
         )
+
+
+@pytest.mark.parametrize("key", [None, "", "   "])
+def test_missing_key_raises_not_configured(monkeypatch, key):
+    # The index tells "no key on this server" apart from a Voyage failure.
+    if key is None:
+        monkeypatch.delenv("VOYAGE_API_KEY")
+    else:
+        monkeypatch.setenv("VOYAGE_API_KEY", key)
+    with pytest.raises(EmbeddingsNotConfigured) as exc:
+        embed(
+            ["hi"],
+            input_type="document",
+            transport=httpx.MockTransport(lambda r: pytest.fail("sent")),
+        )
+    assert isinstance(exc.value, EmbeddingError)
 
 
 @pytest.mark.parametrize(
