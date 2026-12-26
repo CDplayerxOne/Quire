@@ -13,6 +13,7 @@ from ..auth import get_current_user_id
 from ..db.database import SessionDep
 from ..db.models import StacksSource, Workspace
 from ..schemas.stacks import (
+    CompletePdfUpload,
     StacksSourceCreate,
     StacksSourceRead,
     StacksSourceSummary,
@@ -20,7 +21,8 @@ from ..schemas.stacks import (
     StacksUploadRequest,
     StacksUploadTicket,
 )
-from ..services import stacks, stacks_uploads
+from ..services import stacks, stacks_import, stacks_uploads
+from ..services.pdf_extract import InvalidPdf
 from ..services.workspace_access import (
     StacksSourceNotFoundError,
     WorkspaceNotFoundError,
@@ -143,3 +145,41 @@ def start_upload(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Upload signing unavailable"
         ) from error
+
+
+@router.post(
+    "/workspaces/{workspace_id}/stacks/uploads/{upload_id}/complete",
+    response_model=StacksSourceRead,
+    status_code=201,
+    responses={200: {"model": StacksSourceRead}},
+)
+def complete_upload(
+    workspace_id: uuid.UUID,
+    upload_id: uuid.UUID,
+    body: CompletePdfUpload,
+    session: SessionDep,
+    user_id: UserId,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    transport: EmbeddingTransport,
+) -> StacksSourceRead:
+    workspace = _workspace(session, user_id, workspace_id)
+    try:
+        source, created = stacks_import.complete(session, workspace, upload_id, body.title)
+    except WorkspaceNotFoundError as error:
+        raise HTTPException(404, "Workspace not found") from error
+    except stacks_import.StagedPdfMissing as error:
+        raise HTTPException(404, "Staged PDF not found") from error
+    except InvalidPdf as error:
+        raise HTTPException(
+            422, "Cannot import this PDF. Try a smaller PDF with readable text."
+        ) from error
+    except stacks_import.ImportUnavailable as error:
+        raise HTTPException(503, "PDF import unavailable. Try again later.") from error
+    # A retry that finds the existing source starts no second task; Index again covers it.
+    # A retry also still holds complete()'s share lock on the row until this request's
+    # session closes, after background tasks run, so a task here would wait on it forever.
+    if created:
+        background_tasks.add_task(index_source, stacks.internal_id(session, source.id), transport)
+    response.status_code = 201 if created else 200
+    return source
