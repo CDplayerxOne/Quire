@@ -40,6 +40,15 @@ COMPOSE = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
 # streaming can run longer than this in total.
 COMPOSE_TIMEOUT = 120.0
 
+# Ask: answers questions about the open doc in a margin thread, citing the
+# sources the user picked. Opus at medium effort, as for Compose, so both AIs
+# reason alike; an answer is short prose, so 16,000 tokens leaves room for
+# thinking without letting a runaway reply cost much.
+ASK = ModelSettings(model=OPUS, max_tokens=16000, effort="medium")
+# Seconds the SDK waits on each step of an Ask call (connecting, or a gap
+# between streamed events), as COMPOSE_TIMEOUT does for Compose.
+ASK_TIMEOUT = 120.0
+
 # Streamed chat replies: streaming leaves room for a long answer without
 # hitting request timeouts.
 CHAT_REPLY = ModelSettings(model=OPUS, max_tokens=64000, effort="medium")
