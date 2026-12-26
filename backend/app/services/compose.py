@@ -12,6 +12,11 @@ What Claude returns is untrusted data. Every change is checked against the
 doc as it was sent: a change that names a block the doc doesn't have, quotes
 text that isn't in its block exactly once, or fails validation is dropped.
 Nothing about a dropped change is logged but the count.
+
+Accepting a change applies it to the doc as it is now, not as Compose saw it:
+an edit's quote is found again the way anchors are (SPEC §10), and a change
+whose block or quote is gone no longer fits and changes nothing. The doc's
+new blocks, its history entry and the change's new status are one commit.
 """
 
 import logging
@@ -23,8 +28,9 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from ..db.models import ComposeSession, Doc, ProposedChange, StacksSource, Workspace
+from ..db.models import ComposeSession, Doc, DocVersion, ProposedChange, StacksSource, Workspace
 from ..schemas.compose import (
+    AcceptResponse,
     ChangePayload,
     ComposeRequest,
     ComposeResponse,
@@ -36,9 +42,9 @@ from ..schemas.compose import (
     ProposedChangeRead,
     Summary,
 )
-from ..schemas.docs import TextBlock
-from . import api_keys, claude, compose_prompt
-from .anchors import AnchorRangeError, anchor_at
+from ..schemas.docs import Blocks, TextBlock
+from . import api_keys, claude, compose_prompt, docs
+from .anchors import AnchorRangeError, anchor_at, reanchor
 from .api_keys import KeyBox
 from .claude import ClaudeClientFactory, ClaudeError
 from .workspace_access import (
@@ -58,9 +64,23 @@ MAX_MESSAGE = 2_000
 SOURCES_TOO_LONG = "These sources are too long to use together. Pick fewer sources."
 
 
+ALREADY_DECIDED = "This change was already accepted or rejected."
+NO_LONGER_FITS = "This change no longer fits the doc. Reject it, or ask Compose again."
+
+
 class SourcesTooLongError(Exception):
     def __init__(self) -> None:
         super().__init__(SOURCES_TOO_LONG)
+
+
+class ChangeAlreadyDecidedError(Exception):
+    def __init__(self) -> None:
+        super().__init__(ALREADY_DECIDED)
+
+
+class ChangeNoLongerFitsError(Exception):
+    def __init__(self) -> None:
+        super().__init__(NO_LONGER_FITS)
 
 
 # What Claude sends back (compose_prompt.OUTPUT_SCHEMA), checked again here
@@ -332,3 +352,136 @@ def read_session(session: Session, compose_session: ComposeSession) -> ComposeSe
         session=_session_read(compose_session, doc_public_id),
         changes=[_change_read(c, compose_session.public_id, doc_public_id) for c in changes],
     )
+
+
+_PAYLOAD: TypeAdapter[EditText | InsertBlock | DeleteBlock] = TypeAdapter(ChangePayload)
+_BLOCKS: TypeAdapter[list[Any]] = TypeAdapter(Blocks)
+
+
+def _applied(
+    payload: EditText | InsertBlock | DeleteBlock, blocks: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The doc's blocks with the change applied, and the change as history keeps it.
+
+    History keeps the change as it was applied: an edit's anchor where its
+    quote was found, an insert's block with the id it got, and a delete's
+    block as it was, since nothing else keeps a copy for restore.
+
+    Raises ChangeNoLongerFitsError if its block, quote or neighbour is gone,
+    or if the result isn't a valid doc.
+    """
+    index_of = {block["id"]: index for index, block in enumerate(blocks)}
+    result = list(blocks)
+    applied: dict[str, Any]
+    if isinstance(payload, EditText):
+        index = index_of.get(str(payload.anchor.block_id))
+        if index is None or blocks[index].get("type") != "text":
+            raise ChangeNoLongerFitsError
+        markdown = blocks[index].get("markdown", "")
+        anchor = reanchor(payload.anchor, markdown)
+        if anchor is None:
+            raise ChangeNoLongerFitsError
+        spliced = markdown[: anchor.start] + payload.markdown + markdown[anchor.end :]
+        result[index] = {**blocks[index], "markdown": spliced}
+        applied = payload.model_copy(update={"anchor": anchor}).model_dump(mode="json")
+    elif isinstance(payload, InsertBlock):
+        if payload.after_block_id is None:
+            at = 0
+        elif (after := index_of.get(str(payload.after_block_id))) is None:
+            raise ChangeNoLongerFitsError
+        else:
+            at = after + 1
+        block = payload.block
+        if str(block.id) in index_of:
+            # Ids are never shared; the new block gets its own.
+            block = block.model_copy(update={"id": uuid.uuid4()})
+        result.insert(at, block.model_dump(mode="json"))
+        applied = payload.model_copy(update={"block": block}).model_dump(mode="json")
+    else:
+        index = index_of.get(str(payload.block_id))
+        if index is None:
+            raise ChangeNoLongerFitsError
+        removed = result.pop(index)
+        applied = {**payload.model_dump(mode="json"), "block": removed}
+    try:
+        valid = _BLOCKS.validate_python(result)
+    except ValidationError:
+        raise ChangeNoLongerFitsError from None
+    return [block.model_dump(mode="json") for block in valid], applied
+
+
+def _decided_read(session: Session, change: ProposedChange, doc: Doc) -> ProposedChangeRead:
+    session_public_id = session.exec(
+        select(ComposeSession.public_id).where(ComposeSession.id == change.session_id)
+    ).one()
+    return _change_read(change, session_public_id, doc.public_id)
+
+
+def _undecided(session: Session, change: ProposedChange) -> None:
+    if change.status != "proposed":
+        session.rollback()
+        raise ChangeAlreadyDecidedError
+
+
+def accept(
+    session: Session, change: ProposedChange, doc: Doc, workspace: Workspace, revision: int
+) -> AcceptResponse:
+    """Apply a proposed change to the doc and record it in the doc's history.
+
+    `change` must have been loaded FOR UPDATE, so it can't be decided twice at
+    once. Raises ChangeAlreadyDecidedError, docs.StaleRevisionError if the doc
+    isn't at `revision`, ChangeNoLongerFitsError, or DocNotFoundError. On any
+    of them nothing changes.
+    """
+    _undecided(session, change)
+    try:
+        if doc.revision != revision:
+            raise docs.StaleRevisionError
+        try:
+            payload = _PAYLOAD.validate_python(change.change)
+        except ValidationError:
+            raise ChangeNoLongerFitsError from None
+        blocks, applied = _applied(payload, list(doc.blocks))
+    except (docs.StaleRevisionError, ChangeNoLongerFitsError):
+        session.rollback()
+        raise
+
+    assert doc.id is not None and change.id is not None
+    doc_id = doc.id
+    if not docs.update_if_current(session, doc_id, {"blocks": blocks}, revision):
+        session.rollback()
+        if session.exec(select(Doc.id).where(Doc.id == doc_id)).first() is None:
+            raise DocNotFoundError
+        raise docs.StaleRevisionError
+    session.add(
+        DocVersion(
+            doc_id=doc_id,
+            revision=revision + 1,
+            kind="compose",
+            prompt=change.prompt,
+            summary=change.summary,
+            change=applied,
+            proposed_change_id=change.id,
+        )
+    )
+    change.status = "accepted"
+    change.decided_at = func.now()  # type: ignore[assignment]
+    session.commit()
+    session.refresh(doc)
+    session.refresh(change)
+    return AcceptResponse(
+        doc=docs.read_doc(doc, workspace), change=_decided_read(session, change, doc)
+    )
+
+
+def reject(session: Session, change: ProposedChange, doc: Doc) -> ProposedChangeRead:
+    """Mark a proposed change rejected. The doc and its history are untouched.
+
+    `change` must have been loaded FOR UPDATE. Raises ChangeAlreadyDecidedError.
+    """
+    _undecided(session, change)
+    change.status = "rejected"
+    change.decided_at = func.now()  # type: ignore[assignment]
+    session.commit()
+    session.refresh(change)
+    return _decided_read(session, change, doc)

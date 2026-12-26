@@ -160,12 +160,15 @@ Only a workspace's owner can see or change it and its docs, checked in one place
 
 ## Compose API
 
-Compose is the AI that writes ([SPEC §3](../docs/SPEC.md#compose-right-sidebar-the-ai-that-writes)). It never edits a doc: it proposes changes, which are stored as `ProposedChange`s in a `ComposeSession` for the user to accept or reject. Accepting and rejecting aren't served yet. Every endpoint needs sign-in, and the same owner-only rule as docs applies (`404` for anything that isn't yours).
+Compose is the AI that writes ([SPEC §3](../docs/SPEC.md#compose-right-sidebar-the-ai-that-writes)). It never edits a doc: it proposes changes, which are stored as `ProposedChange`s in a `ComposeSession` for the user to accept or reject. Every endpoint needs sign-in, and the same owner-only rule as docs applies (`404` for anything that isn't yours).
 
 | Endpoint | Does |
 |---|---|
 | `POST /docs/{doc_id}/compose` | Sends `{"prompt", "source_ids"?, "session_id"?}` to Claude with the open doc and stores what it proposes. `201` with `{"session", "message", "changes"}`: `message` is Claude's short note about what it proposed (model text, so show it as text), and `changes` are the new proposed changes |
 | `GET /compose/sessions/{session_id}` | `{"session", "changes"}`: the session's changes in order, whatever their status |
+| `POST /compose/changes/{change_id}/accept` | Sends `{"revision"}`, the doc revision the client last saw (required). Applies the change to the doc and records it in the doc's history. `200` with `{"doc", "change"}`: the doc at its new revision and the change, now `accepted` |
+| `POST /compose/changes/{change_id}/reject` | Marks the change `rejected`. `200` with the change. The doc and its history aren't touched |
+| `GET /docs/{doc_id}/history` | The doc's history, newest first: `[{"id", "revision", "kind", "prompt", "summary", "created_at"}]` |
 
 - **Prompt:** 1 to 4,000 characters after trimming, no NUL. Each prompt stands alone with the current doc ("the doc is the memory"); `session_id` only groups its changes with an earlier session's, and their `position` carries on from there. A session of another doc is `404` ("Compose session not found").
 - **Sources:** Compose sees only the sources named in `source_ids` (none is fine), and they must be in the doc's own workspace, or it's `404` ("Source not found"). They're sent whole: there's no search, ranking or index involved, so this doesn't depend on Voyage and doesn't settle the search scope ([SPEC §10](../docs/SPEC.md#open), still open). At most 20 sources, each once, and 400,000 characters together; more is `422` ("These sources are too long to use together. Pick fewer sources."). Each change records every picked source's id and `content_hash`, for staleness later.
@@ -177,14 +180,21 @@ Compose is the AI that writes ([SPEC §3](../docs/SPEC.md#compose-right-sidebar-
 | `insert_block` | `after_block_id` (`null` is the top of the doc); `block`: a new text block with an id made by the server | Add a text block |
 | `delete_block` | `block_id` | Remove a block |
 
-- **Other fields:** a change also has `id`, `session_id`, `doc_id`, `position`, `prompt`, `status` (`proposed` for now), `base_revision` (the doc's revision when Compose read it), `created_at` and `decided_at`.
+- **Other fields:** a change also has `id`, `session_id`, `doc_id`, `position`, `prompt`, `status` (`proposed`, `accepted` or `rejected`), `base_revision` (the doc's revision when Compose read it), `created_at` and `decided_at`.
 - **Checking what Claude proposes:** Claude replies with structured output (`app/services/compose_prompt.py`, `OUTPUT_SCHEMA`), quoting the text an edit replaces rather than giving offsets. The server keeps at most 10 changes and drops any that names a block the doc doesn't have, edits a block that isn't text, quotes text that isn't in its block exactly once, inserts after an unknown block, or fails validation. If Claude proposed changes and none fit, it's `502` ("Compose couldn't propose a change this time. Try again.") and nothing is stored. Proposing no changes is a normal `201`.
 - **Errors:** no saved key is `409` ("Add your Claude API key in settings to use AI."), an unreadable one `409` ("Your saved key can't be read. Save it again."), both before anything is sent. Claude's failures are `502` with the same fixed copy as [Generating with Claude](#generating-with-claude) (key rejected, billing, rate limit, busy, unreachable, declined), and nothing is stored. A reply cut off at `max_tokens`, one whose schema couldn't be enforced, or one that isn't a JSON object is `502` with the "couldn't propose" copy.
 - **The call** (`app/services/claude.py`, `compose_changes`): one streamed request with `COMPOSE` from `app/claude_models.py` (Opus, effort `medium`, up to 64,000 tokens) and its own 120-second timeout (`COMPOSE_TIMEOUT`, for connecting and for each gap between streamed events, so a call that keeps streaming can take longer in total), with server-side fallbacks as for chat replies. Each change records the model that answered: a fallback model if one ran, otherwise `COMPOSE`'s. No database transaction is open while it runs. The Next.js proxy gives up after 30 seconds, so the Compose screen will need streaming or a longer timeout for this route.
 - **Prompt caching:** the request is laid out fixed instructions, then the picked sources (system), then the doc and then the prompt (user). Breakpoints sit on the sources and on the doc, so a second prompt about the same doc and sources reads both from the cache. The doc and sources are sent as JSON strings, sorted by id, so the same picks give the same bytes and their text can't break out of a wrapper and pose as instructions.
 - **Logs** record the stop reason, the error type, Claude's request id and how many changes were dropped. Never the key, the prompt, the doc, the sources, the changes or the API's error message.
+- **Accepting** applies the change to the doc as it is now, which may be later than `base_revision`:
+  - `revision` must be the doc's current one, or it's `409` ("This doc changed since you opened it. Reload to see the latest version."), as with `PATCH /docs/{id}`. Accepting several changes in a row means sending each response's `doc.revision` with the next.
+  - `edit_text` finds its quote again the way [anchors](#anchors) are re-found, so an edit elsewhere in the block doesn't stop it, and splices in the replacement. `insert_block` goes after `after_block_id` (`null` is the top); if its block's id is already in the doc, it gets a new one. `delete_block` removes its block.
+  - If the block is gone or no longer text, the quote can't be found, `after_block_id` is gone, or the result isn't a valid doc (too many blocks, or markdown over 200,000 characters), it's `409` ("This change no longer fits the doc. Reject it, or ask Compose again.") and the change stays `proposed`.
+  - The doc's new blocks and revision, the history entry and the change's new status are committed together, or none of them is. Two accepts at once can't both apply: one gets `409`.
+- **Deciding once:** a change that's already `accepted` or `rejected` can't be accepted or rejected again (`409`, "This change was already accepted or rejected."). An unknown change, or someone else's, is `404` ("Change not found").
+- **History** (`doc_version`) keeps, for each accepted change, the doc's revision after it, the prompt, the summary and the change as it was applied (an edit's anchor where its quote was found, an inserted block with the id it got, and a deleted block's content, which nothing else keeps). Only accepted Compose changes are recorded for now: manual edits through `PATCH` aren't, and there's no restore yet. The applied change isn't served yet; restore will need it.
 
-Deleting a doc deletes its sessions and changes.
+Deleting a doc deletes its sessions, changes and history.
 
 ## Anchors
 

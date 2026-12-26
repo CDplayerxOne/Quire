@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 DOC = uuid.uuid4()
 SESSION = uuid.uuid4()
+CHANGE = uuid.uuid4()
 
 
 @pytest.mark.parametrize(
@@ -14,10 +15,13 @@ SESSION = uuid.uuid4()
     [
         ("POST", f"/docs/{DOC}/compose", {"prompt": "Shorten the intro."}),
         ("GET", f"/compose/sessions/{SESSION}", None),
+        ("POST", f"/compose/changes/{CHANGE}/accept", {"revision": 1}),
+        ("POST", f"/compose/changes/{CHANGE}/reject", None),
+        ("GET", f"/docs/{DOC}/history", None),
     ],
 )
 def test_compose_endpoints_need_sign_in(
-    client: TestClient, method: str, path: str, body: dict[str, str] | None
+    client: TestClient, method: str, path: str, body: dict[str, object] | None
 ) -> None:
     response = client.request(method, path, json=body)
 

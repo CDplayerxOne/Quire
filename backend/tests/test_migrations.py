@@ -27,6 +27,7 @@ CHECKED_TABLES = {
     "stacks_chunk",
     "compose_session",
     "proposed_change",
+    "doc_version",
 }
 
 

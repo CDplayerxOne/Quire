@@ -1,4 +1,4 @@
-"""Who may use a workspace, its docs, its Stacks sources and its Compose sessions.
+"""Who may use a workspace, its docs, its Stacks sources and its Compose sessions and changes.
 
 Today only a workspace's owner may. Whether there will be workspace roles or
 per-doc sharing is still open (SPEC §10), so every new route checks access
@@ -12,7 +12,7 @@ import uuid
 
 from sqlmodel import Session, select
 
-from ..db.models import ComposeSession, Doc, StacksSource, Workspace
+from ..db.models import ComposeSession, Doc, ProposedChange, StacksSource, Workspace
 
 
 class WorkspaceNotFoundError(Exception):
@@ -28,6 +28,10 @@ class StacksSourceNotFoundError(Exception):
 
 
 class ComposeSessionNotFoundError(Exception):
+    pass
+
+
+class ProposedChangeNotFoundError(Exception):
     pass
 
 
@@ -75,3 +79,22 @@ def owned_compose_session(session: Session, user_id: int, session_id: uuid.UUID)
     if compose_session is None:
         raise ComposeSessionNotFoundError
     return compose_session
+
+
+def owned_proposed_change(
+    session: Session, user_id: int, change_id: uuid.UUID, *, for_update: bool
+) -> tuple[ProposedChange, Doc, Workspace]:
+    statement = (
+        select(ProposedChange, Doc, Workspace)
+        .join(Doc, Doc.id == ProposedChange.doc_id)  # type: ignore[arg-type]
+        .join(Workspace, Workspace.id == Doc.workspace_id)  # type: ignore[arg-type]
+        .where(ProposedChange.public_id == change_id, Workspace.user_id == user_id)
+    )
+    if for_update:
+        # Only the change: deciding it twice at once must wait, but readers of
+        # the doc mustn't. The doc's revision check guards the doc itself.
+        statement = statement.with_for_update(of=ProposedChange)
+    row = session.exec(statement).first()
+    if row is None:
+        raise ProposedChangeNotFoundError
+    return row

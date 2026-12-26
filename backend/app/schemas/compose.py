@@ -6,6 +6,9 @@ validated before it's saved and again when it's applied:
 - edit_text: replace the anchored range of a text block with `markdown`;
 - insert_block: add a text block after `after_block_id` (None is the top);
 - delete_block: remove a block.
+
+Accepting one applies it to the doc as it is then, and records it in the
+doc's history. Rejecting one leaves the doc alone.
 """
 
 import uuid
@@ -15,7 +18,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from .anchors import TextAnchor
-from .docs import MAX_MARKDOWN, Text, TextBlock, _no_nul, _Strict
+from .docs import MAX_MARKDOWN, DocRead, Text, TextBlock, _no_nul, _Strict
 
 MAX_PROMPT = 4_000
 MAX_SOURCES = 20
@@ -105,3 +108,14 @@ class ComposeResponse(BaseModel):
 class ComposeSessionDetail(BaseModel):
     session: ComposeSessionRead
     changes: list[ProposedChangeRead]
+
+
+class AcceptChange(_Strict):
+    """The doc revision the client last saw. Accepting on any other is refused."""
+
+    revision: int = Field(ge=1, strict=True)
+
+
+class AcceptResponse(BaseModel):
+    doc: DocRead
+    change: ProposedChangeRead
