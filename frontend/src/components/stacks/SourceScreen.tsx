@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { SignInAgain } from "@/components/docs/SignInAgain";
@@ -14,12 +14,15 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 
 import {
+  chunkIdsFromParam,
   getSource,
   indexSource,
   kindLabel,
+  passageRange,
   removeSource,
   sourceHref,
   sourceKey,
+  splitAtPassage,
   type SourceRead,
 } from "./stacks-api";
 
@@ -229,10 +232,7 @@ function LoadedSource({
           </div>
         )}
 
-        {/* Plain text, never markup: citation offsets point into this exact text. */}
-        <p className="w-full min-w-0 text-[16.5px] leading-[1.7] whitespace-pre-wrap text-body [overflow-wrap:anywhere] sm:text-[17.5px]">
-          {source.text}
-        </p>
+        <SourceText source={source} />
 
         <RemoveSource
           source={source}
@@ -246,6 +246,62 @@ function LoadedSource({
         />
       </Column>
     </WorkspaceFrame>
+  );
+}
+
+/**
+ * The source's text, with the passage a citation links to (`?chunks=`) marked,
+ * focused and scrolled to. When a cited chunk is gone, the passage has changed.
+ */
+function SourceText({ source }: { source: SourceRead }) {
+  const param = useSearchParams().get("chunks");
+  const cited = chunkIdsFromParam(param);
+  const range = cited.length > 0 ? passageRange(source, cited) : null;
+  const changed = cited.length > 0 && (range === null || range.missing);
+  const mark = useRef<HTMLElement>(null);
+  // Focus the passage once per link, not again each time the source is checked.
+  const shownFor = useRef<string | null>(null);
+  const linkKey = range ? `${source.id}?${param}` : null;
+
+  useEffect(() => {
+    if (!linkKey || shownFor.current === linkKey || !mark.current) return;
+    shownFor.current = linkKey;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    mark.current.scrollIntoView?.({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    mark.current.focus({ preventScroll: true });
+  }, [linkKey]);
+
+  const [before, passage, after] = range ? splitAtPassage(source.text, range) : [source.text];
+  return (
+    <>
+      {changed && (
+        <p role="status" className="text-sm text-body">
+          This passage has changed since it was cited. Here&apos;s the source as it is now.
+        </p>
+      )}
+      {/* Plain text, never markup: citation offsets point into this exact text. */}
+      <p className="w-full min-w-0 text-[16.5px] leading-[1.7] whitespace-pre-wrap text-body [overflow-wrap:anywhere] sm:text-[17.5px]">
+        {range ? (
+          <>
+            {before}
+            <span className="sr-only">Cited passage: </span>
+            <mark
+              ref={mark}
+              id="cited-passage"
+              tabIndex={-1}
+              // Focus is set by script on arrival, so the ring is shown on :focus, not only :focus-visible.
+              className="rounded-sm bg-accent-surface text-fg focus:outline-2 focus:outline-offset-2 focus:outline-accent"
+            >
+              {passage}
+            </mark>
+            <span className="sr-only">, end of cited passage</span>
+            {after}
+          </>
+        ) : (
+          before
+        )}
+      </p>
+    </>
   );
 }
 

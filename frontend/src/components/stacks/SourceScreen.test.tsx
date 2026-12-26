@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "@/test/msw";
@@ -13,6 +13,7 @@ import { sourceKey, type SourceRead } from "./stacks-api";
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
   usePathname: () => "/stacks/s1",
+  useSearchParams: vi.fn(() => new URLSearchParams()),
 }));
 
 const push = vi.fn();
@@ -349,5 +350,146 @@ describe("SourceScreen, loading", () => {
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
       "Lecture 8: Paging",
     );
+  });
+});
+
+describe("SourceScreen, a cited passage", () => {
+  // An emoji is one code point but two UTF-16 units: offsets count code points.
+  const CHUNKED: SourceRead = {
+    ...SOURCE,
+    text: "🙂 Pages map to frames.\n\nThe TLB caches translations. It is small.",
+    chunk_count: 3,
+    chunks: [
+      { id: "c1", position: 0, start: 0, end: 22, content_hash: "h1" },
+      { id: "c2", position: 1, start: 24, end: 52, content_hash: "h2" },
+      { id: "c3", position: 2, start: 53, end: 65, content_hash: "h3" },
+    ],
+  };
+
+  const scrollIntoView = vi.fn();
+
+  beforeEach(() => {
+    scrollIntoView.mockReset();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+
+  afterEach(() => {
+    vi.mocked(useSearchParams).mockImplementation(
+      () => new URLSearchParams() as unknown as ReturnType<typeof useSearchParams>,
+    );
+  });
+
+  function citing(chunks: string) {
+    vi.mocked(useSearchParams).mockImplementation(
+      () => new URLSearchParams({ chunks }) as unknown as ReturnType<typeof useSearchParams>,
+    );
+  }
+
+  async function findMark() {
+    await screen.findByRole("heading", { level: 1 });
+    return document.getElementById("cited-passage");
+  }
+
+  it("marks and focuses the cited passage", async () => {
+    citing("c2");
+    serve(CHUNKED);
+    renderSource();
+    const mark = await findMark();
+    expect(mark?.tagName).toBe("MARK");
+    expect(mark).toHaveTextContent("The TLB caches translations.");
+    await waitFor(() => expect(mark).toHaveFocus());
+    expect(mark).toHaveAttribute("tabindex", "-1");
+    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "center" }));
+    // Screen readers hear where the passage starts and ends.
+    const text = mark?.parentElement;
+    expect(text?.textContent).toContain("Cited passage: The TLB caches translations., end of cited passage");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("the mark holds exactly the chunk text", async () => {
+    citing("c1");
+    serve(CHUNKED);
+    renderSource();
+    const mark = await findMark();
+    expect(mark?.textContent).toBe("🙂 Pages map to frames.");
+  });
+
+  it("marks from the first to the last cited chunk", async () => {
+    citing("c3,c2");
+    serve(CHUNKED);
+    renderSource();
+    const mark = await findMark();
+    expect(mark?.textContent).toBe("The TLB caches translations. It is small.");
+  });
+
+  it("doesn't take focus back when the page checks the source again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    citing("c2");
+    serve();
+    server.use(
+      http.get("*/api/backend/stacks/s1", () => {
+        reads += 1;
+        // Each check brings something new, so the page renders again while it's indexing.
+        return HttpResponse.json({
+          ...CHUNKED,
+          index_status: "pending",
+          updated_at: `2026-12-20T10:00:0${reads}Z`,
+        });
+      }),
+    );
+    renderSource();
+    const mark = await findMark();
+    await waitFor(() => expect(mark).toHaveFocus());
+    const remove = screen.getByRole("button", { name: "Remove from Stacks" });
+    remove.focus();
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(remove).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the passage changed when a chunk is gone", async () => {
+    citing("c2,gone");
+    serve(CHUNKED);
+    renderSource();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This passage has changed since it was cited. Here's the source as it is now.",
+    );
+    expect(await findMark()).toHaveTextContent("The TLB caches translations.");
+  });
+
+  it("says so and marks nothing when no chunk is found", async () => {
+    citing("gone");
+    serve(CHUNKED);
+    renderSource();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This passage has changed since it was cited.",
+    );
+    expect(await findMark()).toBeNull();
+    expect(screen.getByText(/Pages map to frames\./).textContent).toBe(CHUNKED.text);
+  });
+
+  it("renders as before without chunks in the URL", async () => {
+    serve(CHUNKED);
+    renderSource();
+    expect(await findMark()).toBeNull();
+    expect(screen.getByText(/Pages map to frames\./).textContent).toBe(CHUNKED.text);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("shows the source text as text inside and around the mark", async () => {
+    citing("c1");
+    serve({
+      ...CHUNKED,
+      text: "<img src=x onerror=1> after",
+      chunks: [{ id: "c1", position: 0, start: 0, end: 21, content_hash: "h" }],
+    });
+    renderSource();
+    const mark = await findMark();
+    expect(mark?.textContent).toBe("<img src=x onerror=1>");
+    expect(document.querySelector("img")).toBeNull();
   });
 });
