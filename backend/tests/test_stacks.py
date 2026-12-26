@@ -448,9 +448,16 @@ def test_complete_pdf_snapshot_and_retry(ada: Person, bob: Person, monkeypatch):
     assert source["kind"] == "pdf" and source["title"] == "Field notes"
     assert "First page" in source["text"] and "Second page" in source["text"]
     assert source["chunk_count"] > 0
-    assert ada.request("GET", f"/stacks/{source['id']}").json() == source
+    # The import starts indexing in the background (tests/test_stacks_index.py),
+    # and with no VOYAGE_API_KEY here it ends as failed before the next request.
+    assert source["index_status"] == "pending"
+    fetched = ada.request("GET", f"/stacks/{source['id']}").json()
+    assert without_index(fetched) == without_index(source)
+    assert fetched["index_status"] == "failed"
     retry = ada.request("POST", url, {"title": "Second title"})
-    assert retry.status_code == 200 and retry.json() == source
+    assert retry.status_code == 200
+    assert without_index(retry.json()) == without_index(source)
+    assert retry.json()["index_status"] == "failed"
     assert reads == [f"stacks-staging/{workspace}/{upload_id}.pdf"]
 
 
@@ -532,5 +539,10 @@ def test_concurrent_pdf_completion_publishes_once(ada: Person, monkeypatch):
             pool.map(lambda title: ada.request("POST", url, {"title": title}), ["First", "Other"])
         )
     assert sorted(r.status_code for r in results) == [200, 201]
-    assert results[0].json() == results[1].json()
+    # The loser may read the source before or after the winner's index task
+    # (no VOYAGE_API_KEY here, so that task marks it failed).
+    loser, winner = (r.json() for r in sorted(results, key=lambda r: r.status_code))
+    assert without_index(loser) == without_index(winner)
+    assert winner["index_status"] == "pending"
+    assert loser["index_status"] in {"pending", "failed"}
     assert len(ada.request("GET", f"/workspaces/{workspace}/stacks").json()) == 1
