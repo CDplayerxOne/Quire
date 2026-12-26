@@ -8,6 +8,7 @@ import {
   Fragment,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -29,8 +30,9 @@ import {
   ComposePanel,
 } from "@/components/compose/ComposePanel";
 import { useCompose, type DecisionError } from "@/components/compose/use-compose";
-import type { BlockLens } from "@/components/lens/block-sources";
+import type { BlockLens, StaleInfo } from "@/components/lens/block-sources";
 import { Citation } from "@/components/lens/Citation";
+import { proposeUpdate, type ProposedUpdate } from "@/components/lens/propose-update";
 import { useLens, type LensView } from "@/components/lens/use-lens";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
@@ -47,6 +49,7 @@ import {
   useWorkspaces,
   type Block,
   type Doc,
+  type TextBlock,
   type Workspace,
 } from "./docs-api";
 import { NewDocError, useNewDoc } from "./new-doc";
@@ -182,6 +185,11 @@ function LoadedDoc({
   // adds marks to read mode, so it works alongside Ask and Compose.
   const [lensOn, setLensOn] = useState(false);
   const lens = useLens(doc, lensOn && !editing);
+  // What Compose opens with after Lens's Propose update. A new key remounts the
+  // panel with this prompt and these picks; the session and its cards stay.
+  const [seed, setSeed] = useState<(ProposedUpdate & { key: number }) | null>(null);
+  const seedCount = useRef(0);
+  const proposeDisabled = asking || compose.running || leavingForNewDoc;
   // The version the edits started from: its revision goes with the next save.
   const [base, setBase] = useState(doc);
   const [draft, setDraft] = useState(() => draftOf(doc));
@@ -256,6 +264,13 @@ function LoadedDoc({
     else setComposing(true);
   }
 
+  function proposeUpdateFor(block: TextBlock, stale: StaleInfo) {
+    if (proposeDisabled) return;
+    seedCount.current += 1;
+    setSeed({ ...proposeUpdate(block, stale), key: seedCount.current });
+    setComposing(true);
+  }
+
   function openAsk(from: TextSelection | null) {
     ask.open(from ? { block_id: from.blockId, text: from.text } : null);
   }
@@ -284,6 +299,7 @@ function LoadedDoc({
     // Closing ends the session in the interface; a running call still
     // finishes on the server and is stored.
     compose.reset();
+    setSeed(null);
     setComposing(false);
     composeToggleRef.current?.focus();
   }
@@ -513,6 +529,8 @@ function LoadedDoc({
                 doc={doc}
                 articleRef={articleRef}
                 lens={lensOn ? lens : null}
+                onProposeUpdate={proposeUpdateFor}
+                proposeDisabled={proposeDisabled}
                 changes={pending}
                 renderCard={(change, block) => (
                   <ChangeCard
@@ -529,7 +547,14 @@ function LoadedDoc({
           </Column>
         </div>
         {composing && !editing && (
-          <ComposePanel doc={doc} compose={compose} onClose={closeCompose} />
+          <ComposePanel
+            key={seed?.key ?? "blank"}
+            doc={doc}
+            compose={compose}
+            onClose={closeCompose}
+            initialPrompt={seed?.prompt}
+            initialPicked={seed?.sourceIds}
+          />
         )}
         {asking && !editing && (
           <AskPanel
@@ -683,6 +708,8 @@ function DocArticle({
   doc,
   articleRef,
   lens = null,
+  onProposeUpdate,
+  proposeDisabled = false,
   changes = [],
   renderCard,
 }: {
@@ -691,6 +718,9 @@ function DocArticle({
   articleRef?: RefObject<HTMLElement | null>;
   /** Lens's marks while it's on; null when it's off. */
   lens?: LensView | null;
+  /** Lens's Propose update on a stale block; without it, stale blocks offer none. */
+  onProposeUpdate?: (block: TextBlock, stale: StaleInfo) => void;
+  proposeDisabled?: boolean;
   changes?: ProposedChange[];
   renderCard?: (change: ProposedChange, block: Block | undefined) => ReactNode;
 }) {
@@ -728,7 +758,16 @@ function DocArticle({
         doc.blocks.map((block) => (
           <Fragment key={block.id}>
             {lens?.blocks.has(block.id) ? (
-              <LensBlock block={block} lens={lens.blocks.get(block.id)!} />
+              <LensBlock
+                block={block}
+                lens={lens.blocks.get(block.id)!}
+                onProposeUpdate={
+                  onProposeUpdate && block.type === "text"
+                    ? (stale) => onProposeUpdate(block, stale)
+                    : undefined
+                }
+                proposeDisabled={proposeDisabled}
+              />
             ) : (
               <BlockWrapper block={block}>
                 <ReadBlock block={block} />
@@ -766,8 +805,19 @@ const STALE_COPY = {
  * then its sources as numbered citations. A block whose source changed or went
  * away sits on the stale surface with a line that says so.
  */
-function LensBlock({ block, lens }: { block: Block; lens: BlockLens }) {
+function LensBlock({
+  block,
+  lens,
+  onProposeUpdate,
+  proposeDisabled = false,
+}: {
+  block: Block;
+  lens: BlockLens;
+  onProposeUpdate?: (stale: StaleInfo) => void;
+  proposeDisabled?: boolean;
+}) {
   const { citations, stale, unchecked } = lens;
+  const staleId = useId();
   return (
     <div
       data-lens-block={block.id}
@@ -778,7 +828,7 @@ function LensBlock({ block, lens }: { block: Block; lens: BlockLens }) {
     >
       {stale && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-stale">
-          <p className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+          <p id={staleId} className="flex min-w-0 flex-1 basis-56 items-center gap-2">
             <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-stale" />
             {STALE_COPY[stale.reason]}
           </p>
@@ -789,6 +839,18 @@ function LensBlock({ block, lens }: { block: Block; lens: BlockLens }) {
             >
               See what changed
             </Link>
+          )}
+          {onProposeUpdate && (
+            <button
+              type="button"
+              aria-describedby={staleId}
+              disabled={proposeDisabled}
+              onClick={() => onProposeUpdate(stale)}
+              // Compose's panel needs a wide screen (mockup 02's filled stale button).
+              className="inline-flex min-h-11 items-center rounded-lg bg-stale px-3 font-semibold text-ground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 max-lg:hidden"
+            >
+              Propose update
+            </button>
           )}
         </div>
       )}
