@@ -10,7 +10,7 @@ from typing import Literal
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
-OPUS = "claude-opus-5-5"
+OPUS = "claude-opus-5-6"
 SONNET = "claude-sonnet-5-5"
 HAIKU = "claude-haiku-5-5"
 
