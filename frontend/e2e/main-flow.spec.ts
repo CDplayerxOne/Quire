@@ -9,7 +9,8 @@ import { expect, test, type Page } from "@playwright/test";
 const DOC_ID = "00000000-0000-4000-8000-000000000001";
 const HASH_A = "a".repeat(64);
 const SOURCE_TITLE = "Lecture 7 slides";
-const SOURCE_TEXT = "Pages map to frames of the same size, so an offset carries over.";
+// Unlike the answer's words, so a search for the answer never finds this excerpt.
+const SOURCE_TEXT = "Every page and every frame hold 4 KB, so offsets within a page stay put.";
 const COMPOSED = "Pages map to frames of the same size.";
 const QUESTION = "Why the same size?";
 const PROMOTED = "> **Why the same size?**\n>\n> So an offset carries over.";
