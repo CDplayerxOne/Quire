@@ -303,18 +303,30 @@ function LoadedDoc({
   }
 
   // Once Compose shows a promoted change, focus its card. Child effects run
-  // first, so this comes after the panel focuses its prompt on mount.
+  // first, so this comes after the panel focuses its prompt on mount. In
+  // development StrictMode then mounts the new panel again, which focuses its
+  // prompt once more, so the card is focused again once the commit is done.
   useEffect(() => {
     const id = focusPromoted.current;
     if (id === null || !composing) return;
     focusPromoted.current = null;
-    const promotedCard = document.getElementById(changeCardId(id));
-    if (promotedCard) {
-      promotedCard.focus();
-      promotedCard.scrollIntoView?.({ block: "nearest" });
-    } else {
-      document.getElementById(COMPOSE_PROMPT_ID)?.focus();
-    }
+    const focusCard = () => {
+      const promotedCard = document.getElementById(changeCardId(id));
+      if (promotedCard) {
+        promotedCard.focus();
+        promotedCard.scrollIntoView?.({ block: "nearest" });
+      } else {
+        document.getElementById(COMPOSE_PROMPT_ID)?.focus();
+      }
+    };
+    focusCard();
+    let live = true;
+    queueMicrotask(() => {
+      if (live) focusCard();
+    });
+    return () => {
+      live = false;
+    };
   }, [composing, pending]);
 
   function closeCompose() {
