@@ -40,3 +40,9 @@ def no_claude_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://claude.invalid")
+
+
+@pytest.fixture(autouse=True)
+def no_voyage_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests that embed set their own fake key; none ever sees the developer's."""
+    monkeypatch.delenv("VOYAGE_API_KEY", raising=False)

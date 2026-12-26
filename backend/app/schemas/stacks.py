@@ -78,6 +78,11 @@ class StacksSourceSummary(BaseModel):
     chunk_count: int
     created_at: datetime
     updated_at: datetime
+    # Whether its chunks are embedded for search (app/services/stacks_index.py).
+    # index_error is fixed copy to show when it's failed.
+    index_status: Literal["pending", "indexed", "failed"]
+    index_error: str | None
+    indexed_at: datetime | None
 
 
 class StacksSourceRead(StacksSourceSummary):
@@ -96,3 +101,7 @@ class StacksUploadTicket(BaseModel):
     fields: dict[str, str]
     expires_in_seconds: int
     max_bytes: int
+
+
+class CompletePdfUpload(_Strict):
+    title: Title
