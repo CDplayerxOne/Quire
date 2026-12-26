@@ -17,14 +17,21 @@ export interface SourcePickerProps {
   /** Picked source ids, in the order they were picked. */
   picked: string[];
   onChange: (ids: string[]) => void;
+  /** The line under the chips that says who reads the picks. */
+  hint?: string;
 }
 
 /**
- * Which Stacks sources Compose may read for the next prompt (SPEC §3: it uses
- * only the sources picked here). Each source is a toggle chip (DESIGN.md,
- * Compose panel).
+ * Which Stacks sources Compose (or Ask) may read for the next prompt (SPEC §3:
+ * it uses only the sources picked here). Each source is a toggle chip
+ * (DESIGN.md, Compose panel).
  */
-export function SourcePicker({ workspaceId, picked, onChange }: SourcePickerProps) {
+export function SourcePicker({
+  workspaceId,
+  picked,
+  onChange,
+  hint = "Compose reads only the sources you pick.",
+}: SourcePickerProps) {
   const sources = useQuery({
     queryKey: sourcesKey(workspaceId),
     queryFn: ({ signal }) => listSources(workspaceId, signal),
@@ -91,7 +98,7 @@ export function SourcePicker({ workspaceId, picked, onChange }: SourcePickerProp
         })}
       </div>
       <p className="text-xs text-muted">
-        {full ? "Pick up to 20 sources." : "Compose reads only the sources you pick."}
+        {full ? "Pick up to 20 sources." : hint}
       </p>
     </div>
   );

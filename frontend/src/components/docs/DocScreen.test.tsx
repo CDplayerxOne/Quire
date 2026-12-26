@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { useRouter } from "next/navigation";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LEAVE_MESSAGE } from "@/components/shell/leave-guard";
+import { ASK_ANSWER, askEvents } from "@/test/ask-fixtures";
 import { createLinkRouter } from "@/test/link-router";
 import { server } from "@/test/msw";
 import { renderWithQuery } from "@/test/render";
@@ -1152,5 +1153,206 @@ describe("DocScreen, reviewing Compose's changes", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
 
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("DocScreen, Ask", () => {
+  function serveAsk() {
+    serve();
+    server.use(
+      http.get("*/api/backend/workspaces/w2/stacks", () =>
+        HttpResponse.json([{ id: "s1", title: "Lecture 7 slides", kind: "pdf", chunk_count: 3 }]),
+      ),
+    );
+  }
+
+  const banner = () => screen.getByRole("banner");
+  const askToggle = () => within(banner()).getByRole("button", { name: "Ask" });
+  const askPanel = () => screen.queryByRole("complementary", { name: "Ask" });
+  const question = () => screen.getByRole("textbox", { name: /question/ });
+
+  async function openDoc() {
+    serveAsk();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+  }
+
+  /** Selects `text` inside the element that holds it, as a reader would. */
+  function selectText(text: string) {
+    const holder = screen.getByText(text, { exact: false });
+    const node = holder.firstChild!;
+    const at = (node.textContent ?? "").indexOf(text);
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + text.length);
+    act(() => {
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+  }
+
+  afterEach(() => {
+    document.getSelection()?.removeAllRanges();
+  });
+
+  it("Ask shows in read mode only", async () => {
+    await openDoc();
+    const toggle = askToggle();
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).toHaveAttribute("aria-controls", "ask-panel");
+    // Wide screens only, like Compose: the 320px column needs the room.
+    expect(toggle).toHaveClass("max-lg:hidden");
+    // It sits before Edit (DESIGN.md, Top bar: the Lens slot).
+    const buttons = within(banner()).getAllByRole("button");
+    expect(buttons.indexOf(toggle)).toBeLessThan(
+      buttons.indexOf(within(banner()).getByRole("button", { name: "Edit" })),
+    );
+    expect(askPanel()).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(within(banner()).queryByRole("button", { name: "Ask" })).not.toBeInTheDocument();
+  });
+
+  it("the Ask toggle opens a thread about the doc without a selection", async () => {
+    await openDoc();
+    await userEvent.click(askToggle());
+    expect(askPanel()).toBeInTheDocument();
+    expect(askToggle()).toHaveAttribute("aria-pressed", "true");
+    expect(askToggle()).not.toHaveClass("max-lg:hidden");
+    expect(within(askPanel()!).getByText("About this doc")).toBeInTheDocument();
+    expect(question()).toHaveFocus();
+  });
+
+  it("the floating Ask opens a thread about the selection and focuses the field", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.post(`*/api/backend/docs/${DOC_ID}/ask/stream`, async ({ request }) => {
+        sent.push(await request.json());
+        return new HttpResponse(askEvents(), { headers: { "content-type": "text/event-stream" } });
+      }),
+    );
+    await openDoc();
+    expect(
+      screen.queryByRole("button", { name: "Ask about the selected text" }),
+    ).not.toBeInTheDocument();
+
+    selectText("Pages map to");
+    const floating = screen.getByRole("button", { name: "Ask about the selected text" });
+    expect(floating).toHaveClass("max-lg:hidden");
+    await userEvent.click(floating);
+
+    expect(askPanel()).toBeInTheDocument();
+    expect(within(askPanel()!).getByText("Pages map to")).toBeInTheDocument();
+    expect(question()).toHaveFocus();
+    await userEvent.type(question(), "Why?");
+    await userEvent.click(within(askPanel()!).getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ quote: { block_id: "b1", text: "Pages map to" } });
+  });
+
+  it("the toggle asks about a selection made before it", async () => {
+    await openDoc();
+    selectText("A small cache.");
+    await userEvent.click(askToggle());
+    expect(within(askPanel()!).getByText("A small cache.")).toBeInTheDocument();
+  });
+
+  it("offers no floating Ask for a selection outside text blocks", async () => {
+    await openDoc();
+    selectText("This widget can't be shown yet.");
+    expect(
+      screen.queryByRole("button", { name: "Ask about the selected text" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("Escape closes and returns focus to the toggle", async () => {
+    await openDoc();
+    await userEvent.click(askToggle());
+    await userEvent.keyboard("{Escape}");
+    expect(askPanel()).not.toBeInTheDocument();
+    expect(askToggle()).toHaveFocus();
+
+    await userEvent.click(askToggle());
+    await userEvent.click(screen.getByRole("button", { name: "Close Ask" }));
+    expect(askPanel()).not.toBeInTheDocument();
+    expect(askToggle()).toHaveFocus();
+  });
+
+  it("Compose and Ask can't be open together", async () => {
+    await openDoc();
+    await userEvent.click(askToggle());
+    expect(within(banner()).getByRole("button", { name: "Compose" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Close Ask" }));
+
+    await userEvent.click(within(banner()).getByRole("button", { name: "Compose" }));
+    expect(askToggle()).toBeDisabled();
+    selectText("Pages map to");
+    expect(
+      screen.queryByRole("button", { name: "Ask about the selected text" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("Edit is disabled while a thread is open", async () => {
+    await openDoc();
+    await userEvent.click(askToggle());
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Close Ask" }));
+    expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
+  });
+
+  it("closing discards the thread", async () => {
+    server.use(
+      http.post(
+        `*/api/backend/docs/${DOC_ID}/ask/stream`,
+        () => new HttpResponse(askEvents(), { headers: { "content-type": "text/event-stream" } }),
+      ),
+    );
+    await openDoc();
+    await userEvent.click(askToggle());
+    await userEvent.type(question(), "What's a page?");
+    await userEvent.click(within(askPanel()!).getByRole("button", { name: "Ask" }));
+    expect(await screen.findByText(ASK_ANSWER.segments[0].text)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Close Ask" }));
+    await userEvent.click(askToggle());
+    expect(screen.queryByText(ASK_ANSWER.segments[0].text)).not.toBeInTheDocument();
+    expect(screen.queryByText("What's a page?")).not.toBeInTheDocument();
+  });
+
+  it("closing while it answers stops reading the stream", async () => {
+    let aborted = false;
+    server.use(
+      http.post(`*/api/backend/docs/${DOC_ID}/ask/stream`, ({ request }) => {
+        request.signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        return new HttpResponse(new ReadableStream(), {
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+    await openDoc();
+    await userEvent.click(askToggle());
+    await userEvent.type(question(), "What's a page?");
+    await userEvent.click(within(askPanel()!).getByRole("button", { name: "Ask" }));
+    await screen.findByText("Reading the doc and your sources…");
+    await userEvent.click(screen.getByRole("button", { name: "Close Ask" }));
+    await waitFor(() => expect(aborted).toBe(true));
+  });
+
+  it("blocks carry data-block-id without changing layout", async () => {
+    await openDoc();
+    const article = screen.getByRole("article");
+    const wrappers = Array.from(article.querySelectorAll<HTMLElement>("[data-block-id]"));
+    expect(wrappers.map((w) => [w.dataset.blockId, w.dataset.blockType])).toEqual([
+      ["b1", "text"],
+      ["b2", "image"],
+      ["b3", "widget"],
+      ["b4", "text"],
+    ]);
+    // display: contents keeps the article's flex gap between the blocks themselves.
+    for (const wrapper of wrappers) expect(wrapper).toHaveClass("contents");
   });
 });

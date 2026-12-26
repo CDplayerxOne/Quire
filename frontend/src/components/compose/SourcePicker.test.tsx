@@ -47,6 +47,21 @@ describe("SourcePicker", () => {
     expect(screen.getByText("Compose reads only the sources you pick.")).toBeInTheDocument();
   });
 
+  it("shows a custom hint in place of Compose's", async () => {
+    serveSources();
+    renderWithQuery(
+      <SourcePicker
+        workspaceId="w1"
+        picked={[]}
+        onChange={() => {}}
+        hint="Ask reads only the sources you pick."
+      />,
+    );
+
+    expect(await screen.findByText("Ask reads only the sources you pick.")).toBeInTheDocument();
+    expect(screen.queryByText("Compose reads only the sources you pick.")).not.toBeInTheDocument();
+  });
+
   it("picks and unpicks with the keyboard", async () => {
     serveSources();
     const user = userEvent.setup();

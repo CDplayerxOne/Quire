@@ -21,8 +21,9 @@ const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const REQUEST_HEADERS = ["content-type", "accept"];
 const NO_BODY_STATUSES = new Set([204, 205, 304]);
 const TIMEOUT_MS = 30_000;
-// Compose's stream can run for minutes while Claude writes; it sends progress
-// and keep-alives meanwhile. Only that one path gets the long limit.
+// The doc's streams (Compose, Ask and the doc build) can run for minutes while
+// Claude writes; they send progress and keep-alives meanwhile. Only those
+// exact paths get the long limit.
 const STREAM_TIMEOUT_MS = 15 * 60_000;
 
 const SIGNED_OUT = "Your session ended. Sign in again.";
@@ -77,18 +78,21 @@ function isSafeSegment(segment: string): boolean {
 }
 
 /**
- * Exactly `POST docs/<id>/compose/stream`, the one route that streams for
- * minutes. The backend serves no other method there, so nothing else needs
- * the long limit.
+ * Exactly one of the routes that stream for minutes, sent with POST:
+ * `docs/<id>/compose/stream`, `docs/<id>/ask/stream` and
+ * `workspaces/<id>/docs/build/stream`. The backend serves no other method
+ * there, so nothing else needs the long limit.
  */
-function isComposeStream(method: string, segments: string[]): boolean {
-  return (
-    method === "POST" &&
-    segments.length === 4 &&
-    segments[0] === "docs" &&
-    segments[2] === "compose" &&
-    segments[3] === "stream"
-  );
+function isLongStream(method: string, segments: string[]): boolean {
+  if (method !== "POST") return false;
+  const [root, , a, b, c] = segments;
+  if (root === "docs" && segments.length === 4) {
+    return (a === "compose" || a === "ask") && b === "stream";
+  }
+  if (root === "workspaces" && segments.length === 5) {
+    return a === "docs" && b === "build" && c === "stream";
+  }
+  return false;
 }
 
 /**
@@ -194,7 +198,7 @@ export async function proxyToBackend(
 
   const lifetime = upstreamLifetime(
     request,
-    isComposeStream(method, segments) ? STREAM_TIMEOUT_MS : TIMEOUT_MS,
+    isLongStream(method, segments) ? STREAM_TIMEOUT_MS : TIMEOUT_MS,
   );
 
   let upstream: Response;
