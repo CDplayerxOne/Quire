@@ -455,7 +455,7 @@ def test_text_after_the_last_fallback_is_used_when_joining_fails() -> None:
     response = blocks_stream(
         ("thinking",),
         ("text", ['{"message": "Firs']),
-        ("fallback", "claude-opus-5-5", "claude-opus-4-8"),
+        ("fallback", "claude-opus-5-6", "claude-opus-4-8"),
         ("text", [whole[:10], whole[10:]]),
     )
 
@@ -468,7 +468,7 @@ def test_text_after_the_last_fallback_is_used_when_joining_fails() -> None:
 def test_mid_output_fallback_that_parses_neither_way_is_unusable() -> None:
     response = blocks_stream(
         ("text", ['{"message": "Firs']),
-        ("fallback", "claude-opus-5-5", "claude-opus-4-8"),
+        ("fallback", "claude-opus-5-6", "claude-opus-4-8"),
         ("text", ["not json either"]),
     )
 
