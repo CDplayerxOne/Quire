@@ -5,11 +5,21 @@ import type { Block } from "./docs-api";
 export const TITLE_CLASS =
   "text-[34px] leading-[1.05] font-semibold tracking-[-0.02em] text-fg sm:text-5xl";
 
-/** A block as it reads. Images and widgets look the same in edit mode. */
-export function ReadBlock({ block }: { block: Block }) {
+/**
+ * Lens's trace mark (DESIGN.md, Lens marks): a dotted underline, 1.5px thick,
+ * offset 5px. Set on the block's root, it carries down to all its text.
+ */
+export const TRACE_CLASS =
+  "underline decoration-dotted decoration-trace decoration-[length:1.5px] underline-offset-[5px]";
+
+/**
+ * A block as it reads. Images and widgets look the same in edit mode.
+ * `traced` marks a text block Lens has traced to Stacks.
+ */
+export function ReadBlock({ block, traced = false }: { block: Block; traced?: boolean }) {
   switch (block.type) {
     case "text":
-      return <Markdown>{block.markdown}</Markdown>;
+      return <Markdown className={traced ? TRACE_CLASS : undefined}>{block.markdown}</Markdown>;
     case "image":
       // An https URL the API has checked; next/image would need every host listed.
       // eslint-disable-next-line @next/next/no-img-element

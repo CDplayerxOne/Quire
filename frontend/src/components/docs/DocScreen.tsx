@@ -29,8 +29,12 @@ import {
   ComposePanel,
 } from "@/components/compose/ComposePanel";
 import { useCompose, type DecisionError } from "@/components/compose/use-compose";
+import type { BlockLens } from "@/components/lens/block-sources";
+import { Citation } from "@/components/lens/Citation";
+import { useLens, type LensView } from "@/components/lens/use-lens";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 import { ReadBlock, TITLE_CLASS } from "./DocBlocks";
 import { DocEditor, type DocDraft } from "./DocEditor";
@@ -174,6 +178,10 @@ function LoadedDoc({
   // panel at a time sits beside the reading column (DESIGN.md, Thread card).
   const ask = useAsk(doc.id);
   const asking = ask.isOpen;
+  // Lens shows where the doc's text came from (DESIGN.md, Lens marks). It only
+  // adds marks to read mode, so it works alongside Ask and Compose.
+  const [lensOn, setLensOn] = useState(false);
+  const lens = useLens(doc, lensOn && !editing);
   // The version the edits started from: its revision goes with the next save.
   const [base, setBase] = useState(doc);
   const [draft, setDraft] = useState(() => draftOf(doc));
@@ -400,6 +408,16 @@ function LoadedDoc({
       )}
       {!editing && (
         <Button
+          type="button"
+          variant={lensOn ? "primary" : "secondary"}
+          aria-pressed={lensOn}
+          onClick={() => setLensOn((on) => !on)}
+        >
+          Lens
+        </Button>
+      )}
+      {!editing && (
+        <Button
           ref={askToggleRef}
           type="button"
           variant={asking ? "primary" : "secondary"}
@@ -494,6 +512,7 @@ function LoadedDoc({
               <DocArticle
                 doc={doc}
                 articleRef={articleRef}
+                lens={lensOn ? lens : null}
                 changes={pending}
                 renderCard={(change, block) => (
                   <ChangeCard
@@ -663,12 +682,15 @@ function placeOf(change: ProposedChange): string | null {
 function DocArticle({
   doc,
   articleRef,
+  lens = null,
   changes = [],
   renderCard,
 }: {
   doc: Doc;
   /** The article, so Ask can tell which block a selection is in. */
   articleRef?: RefObject<HTMLElement | null>;
+  /** Lens's marks while it's on; null when it's off. */
+  lens?: LensView | null;
   changes?: ProposedChange[];
   renderCard?: (change: ProposedChange, block: Block | undefined) => ReactNode;
 }) {
@@ -690,22 +712,100 @@ function DocArticle({
   return (
     <article ref={articleRef} className="flex flex-col gap-6">
       <h1 className={TITLE_CLASS}>{doc.title}</h1>
+      {lens && (
+        <p role="status" className="text-[13px] text-muted empty:hidden">
+          {lens.checking
+            ? "Checking sources…"
+            : lens.traced
+              ? ""
+              : "Nothing in this doc is traced to Stacks yet."}
+        </p>
+      )}
       {cards(null)}
       {isEmpty(doc.blocks) && changes.length === 0 ? (
         <p className="text-muted">This doc is empty.</p>
       ) : (
         doc.blocks.map((block) => (
           <Fragment key={block.id}>
-            {/* display: contents, so the article's gap and the cards' order hold. */}
-            <div data-block-id={block.id} data-block-type={block.type} className="contents">
-              <ReadBlock block={block} />
-            </div>
+            {lens?.blocks.has(block.id) ? (
+              <LensBlock block={block} lens={lens.blocks.get(block.id)!} />
+            ) : (
+              <BlockWrapper block={block}>
+                <ReadBlock block={block} />
+              </BlockWrapper>
+            )}
             {cards(block.id)}
           </Fragment>
         ))
       )}
       {cards("")}
     </article>
+  );
+}
+
+/**
+ * Marks a block's own content for Ask, which quotes only text inside one
+ * `[data-block-id]` element. display: contents, so the article's gap and the
+ * cards' order hold.
+ */
+function BlockWrapper({ block, children }: { block: Block; children: ReactNode }) {
+  return (
+    <div data-block-id={block.id} data-block-type={block.type} className="contents">
+      {children}
+    </div>
+  );
+}
+
+const STALE_COPY = {
+  changed: "A source this came from has changed since it was written.",
+  removed: "A source this came from was removed from Stacks.",
+} as const;
+
+/**
+ * A traced block in Lens (DESIGN.md, Lens marks): its text with the trace mark,
+ * then its sources as numbered citations. A block whose source changed or went
+ * away sits on the stale surface with a line that says so.
+ */
+function LensBlock({ block, lens }: { block: Block; lens: BlockLens }) {
+  const { citations, stale, unchecked } = lens;
+  return (
+    <div
+      data-lens-block={block.id}
+      className={cn(
+        "flex flex-col gap-3",
+        stale && "-mx-4 rounded-xl bg-stale-surface px-4 py-4 sm:-mx-5 sm:px-5",
+      )}
+    >
+      {stale && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-stale">
+          <p className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-stale" />
+            {STALE_COPY[stale.reason]}
+          </p>
+          {stale.href && (
+            <Link
+              href={stale.href}
+              className="inline-flex min-h-11 items-center rounded-lg border border-stale-line px-3 font-medium text-stale transition-colors hover:bg-ground"
+            >
+              See what changed
+            </Link>
+          )}
+        </div>
+      )}
+      {/* Only the block's text is the block, so Lens's lines never end up in an Ask quote. */}
+      <BlockWrapper block={block}>
+        <ReadBlock block={block} traced />
+      </BlockWrapper>
+      {citations.length > 0 && (
+        <p className="text-xs text-muted">
+          <span>Sources</span>{" "}
+          {citations.map((citation, i) => (
+            <Citation key={citation.source_id} n={i + 1} citation={citation} />
+          ))}
+        </p>
+      )}
+      {unchecked && <p className="text-xs text-muted">Couldn&apos;t check this block&apos;s sources.</p>}
+    </div>
   );
 }
 

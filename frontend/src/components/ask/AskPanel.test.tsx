@@ -106,7 +106,7 @@ describe("AskPanel", () => {
     expect(field()).toHaveAccessibleName("Ask a question");
     expect(field()).toHaveAttribute("placeholder", "Ask about this text.");
     expect(screen.getByText("Temporary. Closing this thread discards it.")).toBeInTheDocument();
-    expect(await screen.findByText("Ask reads only the sources you pick.")).toBeInTheDocument();
+    expect(await screen.findByText("Ask reads the sources you pick and searches the rest of Stacks.")).toBeInTheDocument();
     unmount();
 
     renderPanel({ quote: null });
@@ -296,14 +296,22 @@ describe("AskPanel", () => {
     expect(sent[1].history).toEqual([]);
   });
 
-  it("says when an answer has no citations", async () => {
+  it("says when an answer has no citations, whatever was picked", async () => {
     serveSources();
     serveStream(askEvents({ segments: [{ text: "From the doc alone.", citations: [] }], citations: [], model: "m" }, []));
     renderPanel();
+    await userEvent.click(await screen.findByRole("button", { name: /Lecture 7 slides/ }));
     await askQuestion("What's a page?");
-    expect(
-      await screen.findByText("No sources picked, so this answer has no citations."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("This answer cites no sources.")).toBeInTheDocument();
+  });
+
+  it("doesn't say so when an answer found sources by search, with nothing picked", async () => {
+    serveSources();
+    serveStream();
+    renderPanel();
+    await askQuestion("What's a page?");
+    await screen.findByText("A page is a fixed-size block of virtual memory.");
+    expect(screen.queryByText("This answer cites no sources.")).not.toBeInTheDocument();
   });
 
   it("keeps the question when asking fails and drops the partial answer", async () => {

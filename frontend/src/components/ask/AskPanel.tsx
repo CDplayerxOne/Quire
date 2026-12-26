@@ -124,7 +124,7 @@ export function AskPanel({ doc, ask, onClose, onReloadDoc }: AskPanelProps) {
           workspaceId={doc.workspace_id}
           picked={ask.picked}
           onChange={ask.setPicked}
-          hint="Ask reads only the sources you pick."
+          hint="Ask reads the sources you pick and searches the rest of Stacks."
         />
 
         {ask.turns.map((turn, i) => (
@@ -253,10 +253,8 @@ function Turn({ turn, numbers }: { turn: AskThreadTurn; numbers: Map<string, num
               </span>
             ))}
           </p>
-          {turn.sourceIds.length === 0 && (
-            <p className="text-[13px] text-muted">
-              No sources picked, so this answer has no citations.
-            </p>
+          {answer.citations.length === 0 && (
+            <p className="text-[13px] text-muted">This answer cites no sources.</p>
           )}
         </div>
       ) : (
