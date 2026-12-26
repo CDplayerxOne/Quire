@@ -154,6 +154,33 @@ A doc holds up to 1,000 blocks with unique ids, and a title of 1 to 200 characte
 
 Only a workspace's owner can see or change it and its docs, checked in one place (`app/services/workspace_access.py`) because roles and sharing are still open (SPEC §10). A workspace or doc that isn't yours answers `404`, the same as one that doesn't exist, so ids can't be probed. The older workspace routes (`GET`, `PATCH` and `DELETE /workspaces/{id}`) still answer `403` instead. Deleting a workspace deletes its docs.
 
+### Building a doc (stream)
+
+`POST /workspaces/{workspace_id}/docs/build/stream` has Claude write a new doc in the workspace from a brief and the sources you pick ([SPEC §6](../docs/SPEC.md#6-creating-a-doc)), section by section (`app/services/doc_build.py`, `doc_build_events.py`).
+
+- **Request:** `{"brief", "title"?, "source_ids"?}`. The brief has Compose's prompt limits (1 to 4,000 characters after trimming, no NUL). `title` is 1 to 200 characters (trimmed); without it, the doc takes its first `#` heading, cut to 200 characters, or "Untitled doc". `source_ids` are at most 20, each once, all in this workspace and 400,000 characters together, as for [Compose](#compose-api). Only the picked sources are sent, whole: there's no search, so this doesn't settle the search scope ([SPEC §10](../docs/SPEC.md#10-decisions-and-open-questions)).
+- **Errors before the stream** are plain JSON, and nothing is sent to Claude: `404` for a workspace that isn't yours ("Workspace not found") or a source outside it ("Source not found"), `422` for an invalid body or sources that are too long, `409` for no saved key or an unreadable one.
+- **The call** (`write_doc` in `app/services/claude.py`): `DOC_BUILD` from `app/claude_models.py` (Opus, effort `medium`, up to 64,000 tokens, a 120-second step timeout), plain markdown with server-side fallbacks. The instructions and then the sources (cached) go in the system prompt, and the brief and title as JSON in the user turn. Claude writes `# Title`, an optional intro, then sections that each start with `## Heading`.
+- **Sections:** each `##` section becomes one text block, its heading line included; the intro before the first `##` is block 0. `###` and deeper stay inside their section, and a `##` inside a ``` or ~~~ fence doesn't split. Empty sections are dropped, line breaks become LF and NUL is removed (`app/services/doc_build_sections.py`).
+- **Events** (`200`, `text/event-stream`, `cache-control: no-store`, `x-accel-buffering: no`):
+
+  | Event | `data` | When |
+  |---|---|---|
+  | `progress` | `{"step":"reading"}` | first |
+  | `progress` | `{"step":"thinking"}`, then `{"step":"writing"}` | Claude started thinking, then writing |
+  | `title` | `{"title"}` | the title you gave (at once), or the doc's `#` heading once written |
+  | `section_start` | `{"index","heading"}` | a `##` heading arrived; `heading` is its plain text, cut to 200 |
+  | `section` | `{"index","heading","markdown"}` | that section is written (the intro has `heading` `""` and no `section_start`) |
+  | comment `: keep-alive` | none | every 10 seconds with nothing else to send |
+  | `done` | the stored doc, as `GET /docs/{id}` returns it | the last event |
+  | `error` | `{"detail": "<fixed copy>"}` | nothing was stored; the last event |
+
+- **Preview vs stored doc:** streamed sections are a preview. `done` is the stored doc: the final text, split again, which is what the preview showed unless something went wrong. The doc is created only when the build finishes, in one write, and also if the client leaves mid-build (the call runs on the user's key either way). Nothing partial is ever stored.
+- **Error copy:** Claude's failures use the same copy as [Generating with Claude](#generating-with-claude). Running out of tokens is "The doc got too long to write in one go. Ask for a shorter doc, or build it in parts."; a doc with no sections, more than 1,000, or a section over 200,000 characters is "Compose couldn't write this doc. Try again."; a workspace deleted mid-build is "This workspace was deleted, so the doc wasn't saved."; anything unexpected is "Couldn't build this doc. Try again."
+- **Not recorded yet:** the brief isn't kept in the doc's history, and the sources used aren't recorded per block, so built docs aren't grounded or checked for staleness yet. That needs a migration.
+- **Logs** record the stop reason, the error type, Claude's request id and section counts, never the key, the brief, the title, the sources or the doc.
+- **Load:** as with Compose's stream, each open build holds a server worker thread for its whole run. Moving the stream generators to async is a follow-up, due before many people use the app at once.
+
 ## Compose API
 
 Compose is the AI that writes ([SPEC §3](../docs/SPEC.md#compose-right-sidebar-the-ai-that-writes)). It never edits a doc: it proposes changes, which are stored as `ProposedChange`s in a `ComposeSession` for the user to accept or reject. Every endpoint needs sign-in, and the same owner-only rule as docs applies (`404` for anything that isn't yours).
