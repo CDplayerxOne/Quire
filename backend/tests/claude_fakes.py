@@ -196,7 +196,7 @@ def text_stream(
 def blocks_stream(
     *blocks: tuple[str, ...] | tuple[str, list[str]],
     stop_reason: str = "end_turn",
-    model: str = "claude-opus-5-5",
+    model: str = "claude-opus-5-6",
 ) -> httpx2.Response:
     """A streamed reply built block by block, in the API's documented event shape.
 
