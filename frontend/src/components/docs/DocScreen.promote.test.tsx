@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { useRouter } from "next/navigation";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ComposeResult, ProposedChange } from "@/components/compose/compose-api";
@@ -171,8 +172,9 @@ function selectText(text: string) {
 }
 
 /** Opens the doc, asks about "Pages map to" and waits for the answer. */
-async function askAboutSelection() {
-  renderWithQuery(<DocScreen docId={DOC_ID} accountName="Sam Lee" />);
+async function askAboutSelection(options: { strict?: boolean } = {}) {
+  const screenUi = <DocScreen docId={DOC_ID} accountName="Sam Lee" />;
+  renderWithQuery(options.strict ? <StrictMode>{screenUi}</StrictMode> : screenUi);
   await screen.findByRole("heading", { level: 1 });
   selectText("Pages map to");
   await userEvent.click(screen.getByRole("button", { name: "Ask about the selected text" }));
@@ -223,6 +225,16 @@ describe("DocScreen, Promote", () => {
     expect(within(card()).getByRole("button", { name: "Accept change 1" })).toHaveFocus();
     // Nothing changed in the doc until it's accepted.
     expect(within(banner()).getByText("1 proposed change")).toBeInTheDocument();
+  });
+
+  it("focuses the promoted change's card under StrictMode too, as in development", async () => {
+    // StrictMode runs mount effects twice, so Compose focuses its prompt again
+    // after the doc screen first moved focus to the card.
+    serveAll();
+    await userEvent.click(await askAboutSelection({ strict: true }));
+
+    await waitFor(() => expect(composePanel()).toBeInTheDocument());
+    await waitFor(() => expect(card()).toHaveFocus());
   });
 
   it("the Compose panel shows the question and the server's note, and it's announced", async () => {
