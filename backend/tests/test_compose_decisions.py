@@ -684,3 +684,77 @@ def test_deciding_waits_for_a_decision_in_progress(
     assert status_of(db_engine, change_id) == decided_meanwhile
     assert get_doc(ada, doc["id"]) == doc
     assert history(ada, doc["id"]) == []
+
+
+@pytest.mark.parametrize("action", ["accept", "reject"])
+# FOR UPDATE is what deleting the doc takes; FOR SHARE is what `propose` takes
+# while it writes changes. A decision that took only a share lock on the doc
+# would pass the first and then, accepting, have to upgrade it for its UPDATE:
+# two accepts on one doc would deadlock.
+@pytest.mark.parametrize("held", ["UPDATE", "SHARE"])
+def test_deciding_a_change_locks_the_doc_first(
+    ada: Person, db_engine: Engine, action: str, held: str
+) -> None:
+    """A decision locks the doc before the change, the same order as deleting the doc.
+
+    Deleting a doc locks it and then its changes (the cascade). If a decision
+    locked the change first and the doc second, the two could deadlock.
+    """
+    doc = new_doc(ada)
+    [change_id] = propose(db_engine, doc, insert(None, "Top."))
+    responses: list[Any] = []
+
+    def decide() -> None:
+        if action == "accept":
+            responses.append(accept(ada, change_id, doc["revision"]))
+        else:
+            responses.append(reject(ada, change_id))
+
+    with db_engine.connect() as holder:
+        holder.execute(
+            text(f"SELECT 1 FROM doc WHERE public_id = :id FOR {held}"), {"id": doc["id"]}
+        )
+        thread = threading.Thread(target=decide)
+        thread.start()
+        try:
+            wait_for_a_lock_wait(db_engine)
+            # While the decision waits for the doc, it must not hold the change.
+            with db_engine.connect() as probe:
+                probe.execute(
+                    text("SELECT 1 FROM proposed_change WHERE public_id = :id FOR UPDATE NOWAIT"),
+                    {"id": change_id},
+                ).one()
+                probe.rollback()
+        finally:
+            holder.rollback()
+            thread.join()
+
+    [response] = responses
+    assert response.status_code == 200, response.text
+    assert status_of(db_engine, change_id) == ("accepted" if action == "accept" else "rejected")
+
+
+def test_accept_waiting_on_a_doc_delete_finds_the_change_gone(
+    ada: Person, db_engine: Engine
+) -> None:
+    doc = new_doc(ada)
+    [change_id] = propose(db_engine, doc, insert(None, "Top."))
+    responses: list[Any] = []
+
+    def decide() -> None:
+        responses.append(accept(ada, change_id, doc["revision"]))
+
+    with db_engine.connect() as deleter:
+        deleter.execute(text("DELETE FROM doc WHERE public_id = :id"), {"id": doc["id"]})
+        thread = threading.Thread(target=decide)
+        thread.start()
+        try:
+            wait_for_a_lock_wait(db_engine)
+            deleter.commit()
+        finally:
+            deleter.rollback()
+            thread.join()
+
+    [response] = responses
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == CHANGE_NOT_FOUND
