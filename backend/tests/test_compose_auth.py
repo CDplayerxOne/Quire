@@ -14,6 +14,7 @@ CHANGE = uuid.uuid4()
     ("method", "path", "body"),
     [
         ("POST", f"/docs/{DOC}/compose", {"prompt": "Shorten the intro."}),
+        ("POST", f"/docs/{DOC}/compose/stream", {"prompt": "Shorten the intro."}),
         ("GET", f"/compose/sessions/{SESSION}", None),
         ("POST", f"/compose/changes/{CHANGE}/accept", {"revision": 1}),
         ("POST", f"/compose/changes/{CHANGE}/reject", None),

@@ -3,6 +3,7 @@
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
@@ -20,6 +21,7 @@ from app.services.compose_prompt import (
 
 from .claude_fakes import (
     ClaudeRecorder,
+    blocks_stream,
     connection_error,
     fixture,
     not_retried,
@@ -67,13 +69,24 @@ def body(request: httpx2.Request) -> dict[str, Any]:
     return json.loads(request.content)
 
 
-def compose(recorder: ClaudeRecorder, sources: list[SourceText] | None = None) -> ComposeReply:
+def compose(
+    recorder: ClaudeRecorder,
+    sources: list[SourceText] | None = None,
+    on_progress: Callable[[str, int], None] | None = None,
+) -> ComposeReply:
     return compose_changes(
         recorder.client(USER_KEY),
         sources_json=sources_context(sources) if sources else None,
         doc_json=doc_json(),
         prompt=PROMPT,
+        on_progress=on_progress,
     )
+
+
+def progress_of(response: httpx2.Response) -> tuple[ComposeReply, list[tuple[str, int]]]:
+    seen: list[tuple[str, int]] = []
+    reply = compose(ClaudeRecorder(response), on_progress=lambda step, n: seen.append((step, n)))
+    return reply, seen
 
 
 def test_compose_returns_claudes_structured_output() -> None:
@@ -317,3 +330,102 @@ def test_timeout_is_composes_own() -> None:
     compose_changes(client, sources_json=None, doc_json=doc_json(), prompt=PROMPT)
 
     assert {"timeout": claude_models.COMPOSE_TIMEOUT} in seen
+
+
+def test_progress_reports_thinking_then_each_change() -> None:
+    reply, seen = progress_of(sse_fixture("stream_compose"))
+
+    assert seen == [("thinking", 0), ("writing", 0), ("writing", 1), ("writing", 2), ("writing", 3)]
+    assert len(reply.output["changes"]) == 3
+
+
+def test_a_kind_key_split_across_deltas_counts_once() -> None:
+    output = json.dumps(
+        {
+            "message": "Two.",
+            "changes": [
+                {"kind": "delete_block", "block_id": str(BLOCK), "summary": "One"},
+                {"kind": "delete_block", "block_id": str(IMAGE), "summary": "Two"},
+            ],
+        }
+    )
+    second = output.index('"kind"', output.index('"kind"') + 1)
+    # Deltas that split the second key in the middle, and one more split on its colon.
+    chunks = [output[: second + 3], output[second + 3 : second + 7], output[second + 7 :]]
+
+    reply, seen = progress_of(blocks_stream(("thinking",), ("text", chunks)))
+
+    assert seen == [("thinking", 0), ("writing", 0), ("writing", 1), ("writing", 2)]
+    assert reply.output == json.loads(output)
+
+
+def test_an_escaped_kind_inside_markdown_is_not_counted() -> None:
+    tricky = 'A literal {"kind": "edit_text"}, and , "kind": too.'
+    output = json.dumps(
+        {
+            "message": 'Mentions {"kind": "x"}.',
+            "changes": [
+                {"kind": "insert_block", "after_block_id": None, "markdown": tricky, "summary": "S"}
+            ],
+        }
+    )
+
+    _, seen = progress_of(blocks_stream(("text", [output])))
+
+    assert seen == [("writing", 0), ("writing", 1)]
+
+
+def test_without_on_progress_the_call_is_unchanged() -> None:
+    recorder = ClaudeRecorder(sse_fixture("stream_compose"))
+
+    reply = compose_changes(
+        recorder.client(USER_KEY), sources_json=None, doc_json=doc_json(), prompt=PROMPT
+    )
+
+    assert [change["kind"] for change in reply.output["changes"]] == [
+        "edit_text",
+        "insert_block",
+        "delete_block",
+    ]
+    assert reply.model == claude_models.COMPOSE.model
+    assert len(recorder.requests) == 1
+
+
+def test_mid_output_fallback_output_is_joined() -> None:
+    # The fallback model continued the partial JSON: the two text blocks make one object.
+    reply = compose(ClaudeRecorder(sse_fixture("stream_compose_fallback_mid_output")))
+
+    assert reply.output["message"] == "I added a section on Compose."
+    [change] = reply.output["changes"]
+    assert change["kind"] == "insert_block"
+    assert change["summary"] == "Compose section added"
+    assert reply.model == "claude-opus-4-8"
+
+
+def test_text_after_the_last_fallback_is_used_when_joining_fails() -> None:
+    # The fallback model started its JSON again: only what follows the last fallback parses.
+    whole = json.dumps({"message": "Again.", "changes": []})
+    response = blocks_stream(
+        ("thinking",),
+        ("text", ['{"message": "Firs']),
+        ("fallback", "claude-opus-5-6", "claude-opus-4-8"),
+        ("text", [whole[:10], whole[10:]]),
+    )
+
+    reply = compose(ClaudeRecorder(response))
+
+    assert reply.output == {"message": "Again.", "changes": []}
+    assert reply.model == "claude-opus-4-8"
+
+
+def test_mid_output_fallback_that_parses_neither_way_is_unusable() -> None:
+    response = blocks_stream(
+        ("text", ['{"message": "Firs']),
+        ("fallback", "claude-opus-5-6", "claude-opus-4-8"),
+        ("text", ["not json either"]),
+    )
+
+    with pytest.raises(ClaudeError) as raised:
+        compose(ClaudeRecorder(response))
+
+    assert raised.value.message == UNUSABLE

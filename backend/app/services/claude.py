@@ -9,6 +9,7 @@ ANTHROPIC_AUTH_TOKEN and any local profile. Routers get clients through the
 
 import json
 import logging
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -260,8 +261,92 @@ def _model_that_answered(message: Any) -> str:
     return str(hops[-1] if hops else message.model)
 
 
+# A change in Compose's JSON starts with its "kind" key. Inside a JSON string a
+# quote is escaped, so this only matches a real key in valid JSON.
+_CHANGE_KEY = re.compile(r'[{,]\s*"kind"\s*:')
+# How far back a key split across two deltas can start. Structured output
+# writes at most a space between these tokens; longer runs only miss a count.
+_KEY_OVERLAP = 32
+
+ComposeProgress = Callable[[str, int], None]
+
+
+class _ChangeCounter:
+    """Counts changes as Compose's JSON streams by, each key once (for display only)."""
+
+    def __init__(self) -> None:
+        self.text = ""
+        self.count = 0
+        self._scan_from = 0
+
+    def add(self, delta: str) -> int:
+        self.text += delta
+        last_end = self._scan_from
+        for match in _CHANGE_KEY.finditer(self.text, self._scan_from):
+            self.count += 1
+            last_end = match.end()
+        # Rescan the tail, where a key may still be arriving, but never a counted one.
+        self._scan_from = max(last_end, len(self.text) - _KEY_OVERLAP)
+        return self.count
+
+
+def _report_progress(stream: Any, on_progress: ComposeProgress) -> None:
+    """Report Claude's phase and how many changes it has started, as events arrive."""
+    counter = _ChangeCounter()
+    last: tuple[str, int] | None = None
+
+    def report(step: str, changes: int) -> None:
+        nonlocal last
+        if last != (step, changes):
+            last = (step, changes)
+            on_progress(step, changes)
+
+    for event in stream:
+        if event.type == "content_block_start":
+            if event.content_block.type == "thinking":
+                report("thinking", counter.count)
+            elif event.content_block.type == "text":
+                report("writing", counter.count)
+        elif event.type == "content_block_delta" and event.delta.type == "text_delta":
+            report("writing", counter.add(event.delta.text))
+
+
+def _json_object(text: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _compose_output(content: list[Any]) -> dict[str, Any] | None:
+    """The JSON object in Compose's reply, also after a fallback mid-output.
+
+    Structured output is one text block. A fallback that took over mid-output
+    keeps the partial, adds a `fallback` block and continues, so the text
+    blocks are first read together. If that isn't JSON, the fallback model
+    started again: only the text after the last fallback block is read.
+    """
+    texts = [block.text for block in content if block.type == "text"]
+    if not texts:
+        return None
+    joined = _json_object("".join(texts))
+    if joined is not None:
+        return joined
+    hops = [index for index, block in enumerate(content) if block.type == "fallback"]
+    if hops:
+        after = "".join(block.text for block in content[hops[-1] + 1 :] if block.type == "text")
+        return _json_object(after)
+    return _json_object(texts[-1])
+
+
 def compose_changes(
-    client: anthropic.Anthropic, *, sources_json: str | None, doc_json: str, prompt: str
+    client: anthropic.Anthropic,
+    *,
+    sources_json: str | None,
+    doc_json: str,
+    prompt: str,
+    on_progress: ComposeProgress | None = None,
 ) -> ComposeReply:
     """Ask Claude for changes to the open doc, as the JSON that OUTPUT_SCHEMA describes.
 
@@ -269,6 +354,11 @@ def compose_changes(
     each cached, so a second prompt about the same doc and sources reads them
     from the cache. Only the prompt follows the last breakpoint. The result is
     unvalidated model output: treat it as data.
+
+    With `on_progress`, it's called as the reply streams: ("thinking", 0)
+    when Claude starts thinking, ("writing", n) when it starts writing and
+    each time it starts another change. It's for display; the count is never
+    stored.
 
     Raises ClaudeError with copy for the user if the request fails, Claude
     declines, or the reply isn't usable JSON (cut off at max_tokens, schema
@@ -295,6 +385,9 @@ def compose_changes(
             betas=[FALLBACK_BETA],
             fallbacks="default",
         ) as stream:
+            if on_progress is not None:
+                # The stream builds its final message while it's iterated.
+                _report_progress(stream, on_progress)
             final = stream.get_final_message()
             request_id = stream.request_id
     except anthropic.APIError as error:
@@ -313,13 +406,8 @@ def compose_changes(
         )
         raise ClaudeError(COMPOSE_UNUSABLE)
 
-    # Structured outputs put the JSON in the last text block.
-    texts = [block.text for block in final.content if block.type == "text"]
-    try:
-        output = json.loads(texts[-1]) if texts else None
-    except ValueError:
-        output = None
-    if not isinstance(output, dict):
+    output = _compose_output(list(final.content))
+    if output is None:
         logger.warning("Compose got output that isn't a JSON object (request %s)", request_id)
         raise ClaudeError(COMPOSE_UNUSABLE)
     return ComposeReply(output=output, model=_model_that_answered(final))

@@ -26,6 +26,7 @@ Each file holds one HTTP response:
 | `stream_compose.sse` | `POST /v1/messages` with `stream: true` and `output_config.format` (Compose) | 200, a thinking block, then the structured JSON in three text deltas: one `edit_text`, one `insert_block`, one `delete_block`, `end_turn` |
 | `stream_compose_unusable.sse` | the same | 200, structured JSON whose changes name unknown block ids or quote text the doc doesn't have, `end_turn` |
 | `stream_compose_max_tokens.sse` | the same, cut off | 200, the start of the JSON, then `stop_reason: "max_tokens"` |
+| `stream_compose_fallback_mid_output.sse` | the same with `fallbacks`, declined mid-output and finished by the fallback model | 200, a thinking block, the start of the JSON, a `fallback` block to `claude-opus-4-8`, then the rest of the JSON in a new text block, `end_turn` |
 
 The `.sse` files hold the raw event stream, byte for byte; `tests/claude_fakes.py`
 serves them with `content-type: text/event-stream`. Their events follow the API's
@@ -39,7 +40,10 @@ The `stream_compose*.sse` files are synthetic: they were written in the
 API's documented streaming shape, not recorded, because no real key is used to
 build them. Their block ids match the doc that `tests/test_compose.py` creates.
 `tests/claude_fakes.py`'s `text_stream()` builds other one-off structured
-replies (invalid JSON, `schema_enforcement_failed`) in the same shape.
+replies (invalid JSON, `schema_enforcement_failed`) in the same shape, and
+`blocks_stream()` builds one block by block, with the text deltas split where
+a test chooses and `fallback` blocks between them. Both are synthetic too.
+`delayed()` answers with any of these after a pause, for tests of a slow call.
 
 ## Recording a fixture
 

@@ -9,7 +9,9 @@ network: the SDK's HTTP client gets an httpx2 MockTransport.
 """
 
 import json
+import time
 from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -59,7 +61,19 @@ def connection_error() -> httpx2.ConnectError:
     return httpx2.ConnectError("Connection refused")
 
 
-Reply = httpx2.Response | Exception
+@dataclass(frozen=True)
+class Delayed:
+    """A reply the transport sends only after `seconds`: Claude taking its time."""
+
+    response: httpx2.Response
+    seconds: float
+
+
+def delayed(response: httpx2.Response, seconds: float) -> Delayed:
+    return Delayed(response, seconds)
+
+
+Reply = httpx2.Response | Exception | Delayed
 
 
 class ClaudeRecorder:
@@ -83,6 +97,9 @@ class ClaudeRecorder:
         if not self._replies:
             raise AssertionError(f"unexpected Claude request: {request.method} {request.url}")
         reply = self._replies.popleft()
+        if isinstance(reply, Delayed):
+            time.sleep(reply.seconds)
+            return reply.response
         if isinstance(reply, Exception):
             raise reply
         return reply
@@ -172,5 +189,73 @@ def text_stream(
     return httpx2.Response(
         200,
         headers={"content-type": "text/event-stream", "request-id": "req_fixture_text_stream"},
+        content=body.encode(),
+    )
+
+
+def blocks_stream(
+    *blocks: tuple[str, ...] | tuple[str, list[str]],
+    stop_reason: str = "end_turn",
+    model: str = "claude-opus-5-6",
+) -> httpx2.Response:
+    """A streamed reply built block by block, in the API's documented event shape.
+
+    Each block is `("thinking",)`, `("text", [delta, ...])` (one text_delta
+    per item, so a test can choose where the deltas split) or
+    `("fallback", from_model, to_model)`, which marks a mid-output fallback.
+    """
+    usage = {"input_tokens": 42, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+    message = {
+        "id": "msg_fixture_blocks_stream",
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "stop_details": None,
+        "usage": {**usage, "output_tokens": 1},
+    }
+    body = _event("message_start", {"type": "message_start", "message": message})
+    for index, block in enumerate(blocks):
+        kind = block[0]
+        deltas: list[dict[str, Any]] = []
+        start: dict[str, Any]
+        if kind == "thinking":
+            start = {"type": "thinking", "thinking": "", "signature": ""}
+            deltas = [{"type": "signature_delta", "signature": "EqQBfixturesignatureonly"}]
+        elif kind == "text":
+            start = {"type": "text", "text": ""}
+            deltas = [{"type": "text_delta", "text": text} for text in block[1]]
+        elif kind == "fallback":
+            start = {
+                "type": "fallback",
+                "from": {"model": block[1]},
+                "to": {"model": block[2]},
+                "trigger": {"type": "refusal", "category": None},
+            }
+        else:
+            raise ValueError(f"unknown block kind {kind}")
+        body += _event(
+            "content_block_start",
+            {"type": "content_block_start", "index": index, "content_block": start},
+        )
+        for delta in deltas:
+            body += _event(
+                "content_block_delta",
+                {"type": "content_block_delta", "index": index, "delta": delta},
+            )
+        body += _event("content_block_stop", {"type": "content_block_stop", "index": index})
+    body += _event(
+        "message_delta",
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": stop_reason, "stop_sequence": None, "stop_details": None},
+            "usage": {**usage, "output_tokens": 20},
+        },
+    ) + _event("message_stop", {"type": "message_stop"})
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/event-stream", "request-id": "req_fixture_blocks_stream"},
         content=body.encode(),
     )

@@ -7,6 +7,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 
 from ..auth import get_current_user_id
 from ..db.database import SessionDep
@@ -18,7 +19,7 @@ from ..schemas.compose import (
     ComposeSessionDetail,
     ProposedChangeRead,
 )
-from ..services import compose, docs
+from ..services import compose, compose_events, docs
 from ..services.api_keys import KeyBox, KeyNotSavedError, UndecryptableKeyError, get_key_box
 from ..services.claude import ClaudeClientFactory, ClaudeError, get_claude_client_factory
 from ..services.workspace_access import (
@@ -42,6 +43,38 @@ SESSION_NOT_FOUND = "Compose session not found"
 CHANGE_NOT_FOUND = "Change not found"
 
 
+def _compose_http_error(error: Exception) -> HTTPException:
+    """The HTTP error for a Compose request that failed before or while it ran."""
+    if isinstance(error, DocNotFoundError):
+        return HTTPException(status.HTTP_404_NOT_FOUND, DOC_NOT_FOUND)
+    if isinstance(error, StacksSourceNotFoundError):
+        return HTTPException(status.HTTP_404_NOT_FOUND, "Source not found")
+    if isinstance(error, ComposeSessionNotFoundError):
+        return HTTPException(status.HTTP_404_NOT_FOUND, SESSION_NOT_FOUND)
+    if isinstance(error, (compose.SourcesTooLongError, compose.DocTooLongError)):
+        return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error))
+    if isinstance(error, KeyNotSavedError):
+        return HTTPException(status.HTTP_409_CONFLICT, NO_KEY_DETAIL)
+    if isinstance(error, UndecryptableKeyError):
+        return HTTPException(status.HTTP_409_CONFLICT, str(error))
+    if isinstance(error, ClaudeError):
+        # Fixed copy, safe to show; never the API's own message.
+        return HTTPException(status.HTTP_502_BAD_GATEWAY, error.message)
+    raise error
+
+
+_COMPOSE_ERRORS = (
+    DocNotFoundError,
+    StacksSourceNotFoundError,
+    ComposeSessionNotFoundError,
+    compose.SourcesTooLongError,
+    compose.DocTooLongError,
+    KeyNotSavedError,
+    UndecryptableKeyError,
+    ClaudeError,
+)
+
+
 @router.post(
     "/docs/{doc_id}/compose",
     response_model=ComposeResponse,
@@ -58,21 +91,37 @@ def propose_changes(
     try:
         doc, workspace = owned_doc(session, user_id, doc_id)
         return compose.propose(session, box, make_client, user_id, doc, workspace, body)
-    except DocNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, DOC_NOT_FOUND) from None
-    except StacksSourceNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found") from None
-    except ComposeSessionNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, SESSION_NOT_FOUND) from None
-    except compose.SourcesTooLongError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
-    except KeyNotSavedError:
-        raise HTTPException(status.HTTP_409_CONFLICT, NO_KEY_DETAIL) from None
-    except UndecryptableKeyError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
-    except ClaudeError as error:
-        # Fixed copy, safe to show; never the API's own message.
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, error.message) from None
+    except _COMPOSE_ERRORS as error:
+        raise _compose_http_error(error) from None
+
+
+@router.post(
+    "/docs/{doc_id}/compose/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+def stream_changes(
+    doc_id: uuid.UUID,
+    body: ComposeRequest,
+    session: SessionDep,
+    user_id: UserId,
+    box: Annotated[KeyBox, Depends(get_key_box)],
+    make_client: Annotated[ClaudeClientFactory, Depends(get_claude_client_factory)],
+) -> StreamingResponse:
+    """Compose as server-sent events: checks fail as plain HTTP, then progress and the result."""
+    try:
+        doc, workspace = owned_doc(session, user_id, doc_id)
+        prepared = compose.prepare(session, box, user_id, doc, workspace, body)
+    except _COMPOSE_ERRORS as error:
+        raise _compose_http_error(error) from None
+    # The request's session would otherwise hold a pooled connection for the
+    # stream's minutes. The worker opens its own session to store the result.
+    session.close()
+    return StreamingResponse(
+        compose_events.events(make_client, prepared),
+        media_type="text/event-stream",
+        headers={"cache-control": "no-store", "x-accel-buffering": "no"},
+    )
 
 
 @router.get("/compose/sessions/{session_id}", response_model=ComposeSessionDetail)
