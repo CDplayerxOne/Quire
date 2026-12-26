@@ -562,3 +562,147 @@ describe("DocScreen, leaving with unsaved changes", () => {
     expect(posts).toHaveLength(1);
   });
 });
+
+describe("DocScreen, Compose", () => {
+  function serveCompose() {
+    serve();
+    server.use(
+      http.get("*/api/backend/workspaces/w2/stacks", () =>
+        HttpResponse.json([{ id: "s1", title: "Lecture 7 slides", kind: "pdf", chunk_count: 3 }]),
+      ),
+    );
+  }
+
+  const composeToggle = () => screen.getByRole("button", { name: "Compose" });
+  const panel = () => screen.queryByRole("complementary", { name: "Compose" });
+
+  async function openCompose() {
+    serveCompose();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    await userEvent.click(composeToggle());
+  }
+
+  it("shows Compose in read mode only", async () => {
+    serveCompose();
+    renderDoc();
+    await screen.findByRole("heading", { level: 1 });
+    const toggle = composeToggle();
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).toHaveAttribute("aria-controls", "compose-panel");
+    // Wide screens only: the 400px panel doesn't fit beside the column below 1024px.
+    expect(toggle).toHaveClass("max-lg:hidden");
+    expect(panel()).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("button", { name: "Compose" })).not.toBeInTheDocument();
+  });
+
+  it("opening Compose focuses its prompt and closing returns focus to the toggle", async () => {
+    await openCompose();
+    expect(composeToggle()).toHaveAttribute("aria-pressed", "true");
+    expect(panel()).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message Compose" })).toHaveFocus();
+    // The doc stays readable beside it.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Virtual memory");
+    expect(await screen.findByRole("button", { name: /Lecture 7 slides/ })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    expect(panel()).not.toBeInTheDocument();
+    expect(composeToggle()).toHaveFocus();
+    expect(composeToggle()).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps the toggle on narrow screens while the panel is open", async () => {
+    await openCompose();
+    // A window narrowed (or a tablet turned) below 1024px still shows how to close
+    // Compose, and closing has somewhere to return focus.
+    expect(composeToggle()).not.toHaveClass("max-lg:hidden");
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    expect(composeToggle()).toHaveClass("max-lg:hidden");
+  });
+
+  it("closes from the toggle too", async () => {
+    await openCompose();
+    await userEvent.click(composeToggle());
+    expect(panel()).not.toBeInTheDocument();
+  });
+
+  it("Escape in the panel closes it", async () => {
+    await openCompose();
+    await userEvent.keyboard("{Escape}");
+    expect(panel()).not.toBeInTheDocument();
+    expect(composeToggle()).toHaveFocus();
+  });
+
+  it("Edit is disabled while Compose is open", async () => {
+    await openCompose();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
+  });
+
+  it("asks before closing while Compose is working", async () => {
+    let aborted = false;
+    server.use(
+      http.post(`*/api/backend/docs/${DOC_ID}/compose/stream`, ({ request }) => {
+        request.signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        // Never ends on its own.
+        return new HttpResponse(new ReadableStream(), {
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+    await openCompose();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await userEvent.type(screen.getByRole("textbox", { name: "Message Compose" }), "Add a summary");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("Reading the doc and your sources…");
+
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    expect(confirm).toHaveBeenCalledWith(
+      "Close Compose while it's working? It will still finish on your API key, but you won't see its changes here.",
+    );
+    expect(panel()).toBeInTheDocument();
+    expect(screen.getByText("Reading the doc and your sources…")).toBeInTheDocument();
+
+    confirm.mockReturnValue(true);
+    await userEvent.click(composeToggle());
+    expect(panel()).not.toBeInTheDocument();
+    await waitFor(() => expect(aborted).toBe(true));
+  });
+
+  it("doesn't ask when nothing is running", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    await openCompose();
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("starts a new session when it's opened again", async () => {
+    const sent: { session_id?: string | null }[] = [];
+    server.use(
+      http.post(`*/api/backend/docs/${DOC_ID}/compose/stream`, async ({ request }) => {
+        sent.push((await request.json()) as { session_id?: string | null });
+        return new HttpResponse(
+          'event: done\ndata: {"session":{"id":"cs1","doc_id":"d1","created_at":"","updated_at":""},"message":"Done.","changes":[]}\n\n',
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }),
+    );
+    await openCompose();
+    await userEvent.type(screen.getByRole("textbox", { name: "Message Compose" }), "One");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Done.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Close Compose" }));
+    await userEvent.click(composeToggle());
+    expect(screen.queryByText("Done.")).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Message Compose" }), "Two");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((s) => s.session_id)).toEqual([null, null]);
+  });
+});

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
+import { COMPOSE_PANEL_ID, ComposePanel } from "@/components/compose/ComposePanel";
+import { useCompose } from "@/components/compose/use-compose";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 
@@ -34,7 +36,10 @@ export interface DocScreenProps {
 
 /** One doc in its workspace's frame (DESIGN.md, Layout). It opens in read mode. */
 export function DocScreen({ docId, accountName, startEditing = false }: DocScreenProps) {
-  const doc = useQuery({ queryKey: docKey(docId), queryFn: ({ signal }) => getDoc(docId, signal) });
+  const doc = useQuery({
+    queryKey: docKey(docId),
+    queryFn: ({ signal }) => getDoc(docId, signal),
+  });
   const workspaces = useWorkspaces();
   const list = workspaces.data ?? [];
 
@@ -134,8 +139,13 @@ function LoadedDoc({
   // A failed request unlocks the same draft; it never writes or discards it.
   const leavingForNewDoc = newDoc.isPending || newDoc.isSuccess;
   const titleRef = useRef<HTMLInputElement>(null);
+  const composeToggleRef = useRef<HTMLButtonElement>(null);
 
   const [editing, setEditing] = useState(startEditing);
+  // Compose and Edit don't run at once, so an accepted change never makes
+  // unsaved edits stale: Compose opens from read mode and disables Edit.
+  const [composing, setComposing] = useState(false);
+  const compose = useCompose(doc.id);
   // The version the edits started from: its revision goes with the next save.
   const [base, setBase] = useState(doc);
   const [draft, setDraft] = useState(() => draftOf(doc));
@@ -150,7 +160,9 @@ function LoadedDoc({
       updateDoc(doc.id, { title: edits.title.trim(), blocks: edits.blocks, revision: base.revision }),
     onSuccess: (updated, edits) => {
       queryClient.setQueryData(docKey(updated.id), updated);
-      void queryClient.invalidateQueries({ queryKey: docsKey(updated.workspace_id) });
+      void queryClient.invalidateQueries({
+        queryKey: docsKey(updated.workspace_id),
+      });
       setBase(updated);
       // Show the title as saved (trimmed), unless it was edited again meanwhile.
       setDraft((now) => (now.title === edits.title ? { ...now, title: updated.title } : now));
@@ -198,6 +210,20 @@ function LoadedDoc({
     if (!editing) startEdit();
     else if (dirty) saveDraft(stopEdit);
     else stopEdit();
+  }
+
+  function toggleCompose() {
+    if (composing) closeCompose();
+    else setComposing(true);
+  }
+
+  function closeCompose() {
+    if (compose.running && !window.confirm(CLOSE_WHILE_RUNNING)) return;
+    // Closing ends the session in the interface; a running call still
+    // finishes on the server and is stored.
+    compose.reset();
+    setComposing(false);
+    composeToggleRef.current?.focus();
   }
 
   async function reload() {
@@ -259,13 +285,29 @@ function LoadedDoc({
         type="button"
         variant={editing ? "primary" : "secondary"}
         aria-pressed={editing}
-        disabled={leavingForNewDoc}
+        disabled={leavingForNewDoc || composing}
         // Phones are read-only (SPEC §4).
         className="max-sm:hidden"
         onClick={toggleEdit}
       >
         Edit
       </Button>
+      {!editing && (
+        <Button
+          ref={composeToggleRef}
+          type="button"
+          variant={composing ? "primary" : "secondary"}
+          aria-pressed={composing}
+          aria-controls={COMPOSE_PANEL_ID}
+          disabled={leavingForNewDoc}
+          // The 400px panel needs a wide screen beside the reading column. Once
+          // open it stays closable (and focus can return here) if the window narrows.
+          className={composing ? undefined : "max-lg:hidden"}
+          onClick={toggleCompose}
+        >
+          Compose
+        </Button>
+      )}
     </>
   );
 
@@ -280,36 +322,46 @@ function LoadedDoc({
       newDocPending={leavingForNewDoc}
       unsavedChanges={dirty}
     >
-      <Column>
-        {newDoc.isError && <NewDocError error={newDoc.error} next={docHref(doc.id)} />}
-        {editing && save.isError && (
-          <SaveError
-            error={save.error}
-            docId={doc.id}
-            reloadFailed={reloadFailed}
-            onReload={() => void reload()}
-          />
-        )}
-        {editing ? (
-          <>
-            {/* The title is a field while editing; it's still the page's heading. */}
-            <h1 className="sr-only">{doc.title}</h1>
-            <fieldset className="min-w-0" disabled={leavingForNewDoc}>
-              <DocEditor
-                draft={draft}
-                onChange={setDraft}
-                titleError={titleError}
-                titleRef={titleRef}
+      <div className="flex">
+        <div className="min-w-0 flex-1">
+          <Column>
+            {newDoc.isError && <NewDocError error={newDoc.error} next={docHref(doc.id)} />}
+            {editing && save.isError && (
+              <SaveError
+                error={save.error}
+                docId={doc.id}
+                reloadFailed={reloadFailed}
+                onReload={() => void reload()}
               />
-            </fieldset>
-          </>
-        ) : (
-          <DocArticle doc={doc} />
+            )}
+            {editing ? (
+              <>
+                {/* The title is a field while editing; it's still the page's heading. */}
+                <h1 className="sr-only">{doc.title}</h1>
+                <fieldset className="min-w-0" disabled={leavingForNewDoc}>
+                  <DocEditor
+                    draft={draft}
+                    onChange={setDraft}
+                    titleError={titleError}
+                    titleRef={titleRef}
+                  />
+                </fieldset>
+              </>
+            ) : (
+              <DocArticle doc={doc} />
+            )}
+          </Column>
+        </div>
+        {composing && !editing && (
+          <ComposePanel doc={doc} compose={compose} onClose={closeCompose} />
         )}
-      </Column>
+      </div>
     </WorkspaceFrame>
   );
 }
+
+const CLOSE_WHILE_RUNNING =
+  "Close Compose while it's working? It will still finish on your API key, but you won't see its changes here.";
 
 function SaveError({
   error,
