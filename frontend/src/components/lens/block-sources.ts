@@ -24,6 +24,8 @@ export interface StaleInfo {
   reason: "changed" | "removed";
   /** The source page with the changed passage asked for, or null when there's nothing to open. */
   href: string | null;
+  /** Sources missing some of the block's chunks, in the block's order; empty when only removed. */
+  changed: { id: string; title: string }[];
 }
 
 export interface BlockLens {
@@ -69,7 +71,8 @@ export function lensForBlock(
   }
 
   const citations: CitationRef[] = [];
-  let changed: StaleInfo | null = null;
+  let firstGone: string | null = null;
+  const changedSources: StaleInfo["changed"] = [];
   let removed = false;
   let unchecked = false;
 
@@ -93,8 +96,9 @@ export function lensForBlock(
       else gone.push(recorded.chunk_id);
     }
 
-    if (gone.length > 0 && !changed) {
-      changed = { reason: "changed", href: passageHref(sourceId, gone) };
+    if (gone.length > 0) {
+      firstGone ??= passageHref(sourceId, gone);
+      changedSources.push({ id: sourceId, title: found.title });
     }
     if (current.size > 0) {
       const chunks = [...current.values()].sort((a, b) => a.position - b.position);
@@ -108,6 +112,8 @@ export function lensForBlock(
   }
 
   // A changed source can be opened to see what changed; a removed one can't.
-  const stale = changed ?? (removed ? { reason: "removed" as const, href: null } : null);
+  let stale: StaleInfo | null = null;
+  if (changedSources.length > 0) stale = { reason: "changed", href: firstGone, changed: changedSources };
+  else if (removed) stale = { reason: "removed", href: null, changed: [] };
   return { citations, stale, unchecked };
 }

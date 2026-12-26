@@ -92,7 +92,11 @@ describe("lensForBlock", () => {
     ]);
     const result = lensForBlock([cite("s1", "k1", HASH_A)], lookup(["s1", edited]));
     expect(result.citations).toEqual([]);
-    expect(result.stale).toEqual({ reason: "changed", href: "/stacks/s1?chunks=k1" });
+    expect(result.stale).toEqual({
+      reason: "changed",
+      href: "/stacks/s1?chunks=k1",
+      changed: [{ id: "s1", title: "Lecture 7 slides" }],
+    });
   });
 
   it("changed when no chunk has the hash", () => {
@@ -102,7 +106,11 @@ describe("lensForBlock", () => {
     );
     // What's still there is still cited; the block is marked for the rest.
     expect(result.citations[0].chunk_ids).toEqual(["k1"]);
-    expect(result.stale).toEqual({ reason: "changed", href: "/stacks/s1?chunks=k7" });
+    expect(result.stale).toEqual({
+      reason: "changed",
+      href: "/stacks/s1?chunks=k7",
+      changed: [{ id: "s1", title: "Lecture 7 slides" }],
+    });
   });
 
   it("removed on 404", () => {
@@ -111,7 +119,7 @@ describe("lensForBlock", () => {
       lookup(["s1", LECTURE], ["s3", "removed"]),
     );
     expect(result.citations.map((c) => c.source_id)).toEqual(["s1"]);
-    expect(result.stale).toEqual({ reason: "removed", href: null });
+    expect(result.stale).toEqual({ reason: "removed", href: null, changed: [] });
   });
 
   it("a changed source wins over a removed one, so the mark can link", () => {
@@ -119,7 +127,11 @@ describe("lensForBlock", () => {
       [cite("s3", "k5", HASH_A), cite("s1", "k7", HASH_GONE)],
       lookup(["s1", LECTURE], ["s3", "removed"]),
     );
-    expect(result.stale).toEqual({ reason: "changed", href: "/stacks/s1?chunks=k7" });
+    expect(result.stale).toEqual({
+      reason: "changed",
+      href: "/stacks/s1?chunks=k7",
+      changed: [{ id: "s1", title: "Lecture 7 slides" }],
+    });
   });
 
   it("unknown on other errors", () => {
@@ -162,5 +174,32 @@ describe("lensForBlock", () => {
       lookup(["s1", rechunked]),
     );
     expect(result.citations[0].chunk_ids).toEqual(["new-id"]);
+  });
+
+  it("stale lists the changed sources with titles, in block order", () => {
+    const result = lensForBlock(
+      [cite("s2", "k8", HASH_GONE), cite("s1", "k1", HASH_A), cite("s1", "k7", HASH_GONE)],
+      lookup(["s1", LECTURE], ["s2", BOOK]),
+    );
+    expect(result.stale?.changed).toEqual([
+      { id: "s2", title: "Textbook ch. 9" },
+      { id: "s1", title: "Lecture 7 slides" },
+    ]);
+    // The link still opens the first changed source's passage.
+    expect(result.stale?.href).toBe("/stacks/s2?chunks=k8");
+  });
+
+  it("a removed-only block lists no changed sources", () => {
+    const result = lensForBlock([cite("s3", "k5", HASH_A)], lookup(["s3", "removed"]));
+    expect(result.stale).toEqual({ reason: "removed", href: null, changed: [] });
+  });
+
+  it("one changed and one removed is changed, listing only the changed one", () => {
+    const result = lensForBlock(
+      [cite("s3", "k5", HASH_A), cite("s2", "k8", HASH_GONE)],
+      lookup(["s2", BOOK], ["s3", "removed"]),
+    );
+    expect(result.stale?.reason).toBe("changed");
+    expect(result.stale?.changed).toEqual([{ id: "s2", title: "Textbook ch. 9" }]);
   });
 });
