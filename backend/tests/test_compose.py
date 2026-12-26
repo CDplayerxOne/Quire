@@ -212,7 +212,7 @@ def test_the_model_is_recorded(ada: Person, recorder: ClaudeRecorder, db_engine:
 
     session_id = compose(ada, doc["id"]).json()["session"]["id"]
 
-    assert stored(db_engine, session_id, ProposedChange.model) == ["claude-opus-5-5"] * 3
+    assert stored(db_engine, session_id, ProposedChange.model) == ["claude-opus-5-6"] * 3
 
 
 def test_a_fallback_model_is_recorded_as_the_one_that_wrote_the_change(
@@ -226,7 +226,7 @@ def test_a_fallback_model_is_recorded_as_the_one_that_wrote_the_change(
         ],
     }
     recorder.queue(
-        text_stream(json.dumps(output), model="claude-opus-4-8", fallback_from="claude-opus-5-5")
+        text_stream(json.dumps(output), model="claude-opus-4-8", fallback_from="claude-opus-5-6")
     )
 
     response = compose(ada, doc["id"])
