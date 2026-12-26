@@ -184,7 +184,7 @@ Re-finding takes time linear in the block's length plus the number of places the
 
 ## Stacks
 
-Stacks is where a workspace's sources live ([SPEC §2](../docs/SPEC.md#stacks)). A source can be pasted text or markdown (`kind: "text"`) or extracted PDF text (`kind: "pdf"`); both use the same chunker. Nothing is embedded or searchable yet. Every endpoint needs sign-in, ids in paths are public UUIDs, and access is checked in `app/services/workspace_access.py` like docs: a workspace or source that isn't yours answers `404` ("Workspace not found", "Source not found").
+Stacks is where a workspace's sources live ([SPEC §2](../docs/SPEC.md#stacks)). A source can be pasted text or markdown (`kind: "text"`) or extracted PDF text (`kind: "pdf"`); both use the same chunker, and both are embedded in the background when they're added (see [Stacks index](#stacks-index)). There's no search yet. Every endpoint needs sign-in, ids in paths are public UUIDs, and access is checked in `app/services/workspace_access.py` like docs: a workspace or source that isn't yours answers `404` ("Workspace not found", "Source not found").
 
 | Endpoint | Does |
 |---|---|
@@ -238,12 +238,15 @@ it never accepts a bucket, URL or storage key from the caller. A single GET
 supplies the exact bytes used for extraction. Success returns the ordinary
 source with `kind: "pdf"`, normalized text, chunk offsets and hashes (201).
 Retrying the same upload while the source exists returns its current contents
-(200) without re-reading S3. Concurrent completions publish only once. If the
+(200) without re-reading S3. A new import is indexed in the background like
+pasted text, so the 201 says `index_status: "pending"`; a retry that returns the
+existing source starts no second task (use `POST /stacks/{source_id}/index` to
+index it again). Concurrent completions publish only once. If the
 owner explicitly deletes the source, a new completion can import it again while
 the object still exists. Staging cleanup remains the bucket lifecycle's job.
 
-Only PDF text layers are imported; no OCR, page-coordinate citations,
-embeddings or retained original PDF are created. The parser runs on Linux in a
+Only PDF text layers are imported; no OCR, page-coordinate citations or
+retained original PDF are created. The parser runs on Linux in a
 separate process, with at most two active imports per API worker, a 20 MiB
 download ceiling, 200 pages, 500,000 extracted code points, 768 MiB address
 space, 8 CPU seconds and a 15-second wall timeout. Empty, encrypted, invalid
@@ -320,7 +323,7 @@ them. This adapter does not create an index, backfill data, or change search.
 
 ### Stacks index
 
-Stacks sources are embedded with the boundary above so they can be searched later (there is no search endpoint yet: its scope is an open question in [SPEC §10](../docs/SPEC.md#10-decisions-and-open-questions)). `app/services/stacks_index.py` does the work as a FastAPI background task after a source is added or its text changes, and after `POST /stacks/{source_id}/index`. Without `VOYAGE_API_KEY` sources are still saved, and their status says indexing isn't set up.
+Stacks sources are embedded with the boundary above so they can be searched later (there is no search endpoint yet: its scope is an open question in [SPEC §10](../docs/SPEC.md#10-decisions-and-open-questions)). `app/services/stacks_index.py` does the work as a FastAPI background task after a source is added (pasted, or imported as a PDF) or its text changes, and after `POST /stacks/{source_id}/index`. Without `VOYAGE_API_KEY` sources are still saved, and their status says indexing isn't set up.
 
 Each source has an `index_status`, with `index_error` and `indexed_at`, in list and read responses:
 
@@ -332,4 +335,4 @@ Each source has an `index_status`, with `index_error` and `indexed_at`, in list 
 
 The task embeds only chunks without a vector or whose `embedding_model` isn't the current model, 32 per Voyage request, and saves each batch as it goes, so a failure keeps earlier batches and a retry sends only what's left. Chunks that keep their hash when the text changes keep their vectors. If the text changes while a task runs, the newer task sets the status, and a failure only replaces `pending`, so when Index again runs twice a slower task's failure can't hide the other's success. A title-only PATCH starts no task. An unexpected error (not just a Voyage one) also ends in `failed`, so a source isn't left `pending`. Vectors live in `stacks_chunk.embedding` (1,024 floats, HNSW cosine index) with the model that made them in `embedding_model`. Logs carry the source id and the error class only: never the key, chunk text or Voyage's response.
 
-`POST /stacks/{source_id}/index` (owner only, `404` otherwise) sets the status to `pending`, answers `202` with the source, and starts the task. Use it to retry a failed source, or one left `pending` because the API restarted mid-task (tasks run in the API process; there is no queue yet). Sources that existed before indexing start as `failed` with "Added before indexing existed. Choose Index again to index it." PDF imports are not indexed automatically yet; use the same endpoint for them.
+`POST /stacks/{source_id}/index` (owner only, `404` otherwise) sets the status to `pending`, answers `202` with the source, and starts the task. Use it to retry a failed source, or one left `pending` because the API restarted mid-task (tasks run in the API process; there is no queue yet). Sources that existed before indexing start as `failed` with "Added before indexing existed. Choose Index again to index it."
