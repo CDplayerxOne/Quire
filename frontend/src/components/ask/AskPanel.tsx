@@ -13,7 +13,7 @@ import { listSources, sourcesKey, type SourceSummary } from "@/components/stacks
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 
-import type { AskCitation, AskProgress } from "./ask-api";
+import { answerText, MAX_PROMOTE_ANSWER, type AskCitation, type AskProgress } from "./ask-api";
 import type { AskState, AskThreadTurn } from "./use-ask";
 
 export const ASK_PANEL_ID = "ask-panel";
@@ -31,6 +31,19 @@ export interface AskPanelProps {
   onClose: () => void;
   /** Offered when the quoted text is no longer in the doc. */
   onReloadDoc?: () => void;
+  /** Promote under each finished answer; the panel shows no Promote without it. */
+  promote?: AskPromote;
+}
+
+export interface AskPromote {
+  /** Promotes answer `index` (from 0). */
+  onPromote: (index: number) => void;
+  /** The answer being promoted, or null. */
+  pendingIndex: number | null;
+  /** The answer whose promote failed last, and why. */
+  failed: { index: number; error: unknown } | null;
+  /** Turns every Promote off, as while a new doc is being made. */
+  disabled: boolean;
 }
 
 /**
@@ -39,7 +52,7 @@ export interface AskPanelProps {
  * question field. Ask never changes the doc, and the thread is stored
  * nowhere: closing it discards it (SPEC §3).
  */
-export function AskPanel({ doc, ask, onClose, onReloadDoc }: AskPanelProps) {
+export function AskPanel({ doc, ask, onClose, onReloadDoc, promote }: AskPanelProps) {
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -128,7 +141,18 @@ export function AskPanel({ doc, ask, onClose, onReloadDoc }: AskPanelProps) {
         />
 
         {ask.turns.map((turn, i) => (
-          <Turn key={i} turn={turn} numbers={numbers} />
+          <Turn key={i} turn={turn} numbers={numbers}>
+            {promote && (
+              <PromoteAnswer
+                index={i}
+                turn={turn}
+                promote={promote}
+                busy={ask.running}
+                docId={doc.id}
+                onReloadDoc={onReloadDoc}
+              />
+            )}
+          </Turn>
         ))}
 
         <p role="status" className="flex items-center gap-2 text-[13px] text-body">
@@ -225,7 +249,16 @@ function progressText(progress: AskProgress): string {
   }
 }
 
-function Turn({ turn, numbers }: { turn: AskThreadTurn; numbers: Map<string, number> }) {
+function Turn({
+  turn,
+  numbers,
+  children,
+}: {
+  turn: AskThreadTurn;
+  numbers: Map<string, number>;
+  /** Shown under a finished answer. */
+  children?: ReactNode;
+}) {
   const { answer } = turn;
   return (
     <>
@@ -256,6 +289,7 @@ function Turn({ turn, numbers }: { turn: AskThreadTurn; numbers: Map<string, num
           {answer.citations.length === 0 && (
             <p className="text-[13px] text-muted">This answer cites no sources.</p>
           )}
+          {children}
         </div>
       ) : (
         turn.streamed && (
@@ -274,14 +308,82 @@ function isQuoteGone(status: number, detail: string | null): boolean {
   return status === 409 && /isn't in this doc any more/i.test(detail ?? "");
 }
 
+/** Promote under one finished answer, or why it can't be promoted, and its error. */
+function PromoteAnswer({
+  index,
+  turn,
+  promote,
+  busy,
+  docId,
+  onReloadDoc,
+}: {
+  index: number;
+  turn: AskThreadTurn;
+  promote: AskPromote;
+  /** An answer is coming. */
+  busy: boolean;
+  docId: string;
+  onReloadDoc?: () => void;
+}) {
+  const text = turn.answer ? answerText(turn.answer) : "";
+  if (!text.trim()) return null;
+  const failure = promote.failed?.index === index ? promote.failed.error : null;
+  if (Array.from(text).length > MAX_PROMOTE_ANSWER) {
+    return <p className="text-[13px] text-muted">This answer is too long to promote.</p>;
+  }
+  const sending = promote.pendingIndex === index;
+  const label = sending ? "Promoting…" : "Promote";
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={busy || promote.pendingIndex !== null || promote.disabled}
+        onClick={() => promote.onPromote(index)}
+      >
+        {label}{" "}
+        <span className="sr-only">answer {index + 1}</span>
+      </Button>
+      {failure !== null && (
+        <AskError
+          error={failure}
+          docId={docId}
+          onReloadDoc={onReloadDoc}
+          copy={{
+            signInTo: "promote this answer",
+            offline: "Couldn't promote this answer. Check your connection and try again.",
+            fallback: "Couldn't promote this answer. Try again.",
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** What an error says, by what was being done. */
+interface ErrorCopy {
+  /** "Sign in again to …". */
+  signInTo: string;
+  offline: string;
+  fallback: string;
+}
+
+const ASK_COPY: ErrorCopy = {
+  signInTo: "use Ask",
+  offline: "Ask lost its connection before it finished. Try again.",
+  fallback: "Ask couldn't answer. Try again.",
+};
+
 function AskError({
   error,
   docId,
   onReloadDoc,
+  copy = ASK_COPY,
 }: {
   error: unknown;
   docId: string;
   onReloadDoc?: () => void;
+  copy?: ErrorCopy;
 }) {
   const status = error instanceof ApiError ? error.status : -1;
   const detail = error instanceof ApiError ? error.detail : null;
@@ -289,15 +391,15 @@ function AskError({
   if (status === 401) {
     message = (
       <>
-        Your session ended. <SignInAgain next={docHref(docId)} /> to use Ask.
+        Your session ended. <SignInAgain next={docHref(docId)} /> to {copy.signInTo}.
       </>
     );
   } else if (status === 0) {
-    message = "Ask lost its connection before it finished. Try again.";
+    message = copy.offline;
   } else if (detail) {
     message = detail;
   } else {
-    message = "Ask couldn't answer. Try again.";
+    message = copy.fallback;
   }
 
   return (

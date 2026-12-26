@@ -13,6 +13,7 @@ import { renderWithQuery } from "@/test/render";
 import type { AskAnswer, AskQuote, AskRequest } from "./ask-api";
 import { AskPanel } from "./AskPanel";
 import { useAsk } from "./use-ask";
+import { usePromote } from "./use-promote";
 
 const DOC: Doc = {
   id: "d1",
@@ -471,3 +472,199 @@ function ReloadHarness({ onReload }: { onReload: () => void }) {
   }, [open]);
   return isOpen ? <AskPanel doc={DOC} ask={ask} onClose={() => {}} onReloadDoc={onReload} /> : null;
 }
+
+const PROMOTE = "*/api/backend/docs/d1/ask/promote";
+
+function PromoteHarness({ quote = QUOTE, onReload }: { quote?: AskQuote | null; onReload?: () => void }) {
+  const ask = useAsk(DOC.id);
+  const promote = usePromote(DOC.id);
+  const { open, isOpen } = ask;
+  useEffect(() => {
+    open(quote);
+  }, [open, quote]);
+  if (!isOpen) return null;
+  return (
+    <AskPanel
+      doc={DOC}
+      ask={ask}
+      onClose={() => {}}
+      onReloadDoc={onReload}
+      promote={{
+        onPromote: (index) => {
+          const turn = ask.turns[index];
+          if (turn?.answer) void promote.promote(index, { question: turn.question, answer: turn.answer }, ask.quote);
+        },
+        pendingIndex: promote.pendingIndex,
+        failed: promote.failed,
+        disabled: false,
+      }}
+    />
+  );
+}
+
+/** A promote route the test answers by hand; records what was sent. */
+function holdPromote() {
+  const sent: unknown[] = [];
+  let release!: (response: Response) => void;
+  server.use(
+    http.post(PROMOTE, async ({ request }) => {
+      sent.push(await request.json());
+      return new Promise<Response>((resolve) => (release = resolve));
+    }),
+  );
+  return { sent, release: (response: Response) => act(() => release(response)) };
+}
+
+function servePromoteError(status: number, detail?: string) {
+  server.use(
+    http.post(PROMOTE, () =>
+      detail === undefined ? new HttpResponse(null, { status }) : HttpResponse.json({ detail }, { status }),
+    ),
+  );
+}
+
+describe("AskPanel Promote", () => {
+  it("each finished answer offers Promote answer {n}", async () => {
+    serveSources();
+    serveStream(askEvents(), askEvents());
+    renderWithQuery(<PromoteHarness />);
+
+    await askQuestion("What's a page?");
+    const first = await screen.findByRole("button", { name: "Promote answer 1" });
+    expect(first).toHaveTextContent(/^Promote/);
+    await askQuestion("And the TLB?");
+
+    expect(await screen.findByRole("button", { name: "Promote answer 2" })).toBeEnabled();
+    expect(first).toBeEnabled();
+  });
+
+  it("no Promote while an answer streams, and the others are disabled", async () => {
+    serveSources();
+    serveStream(askEvents());
+    renderWithQuery(<PromoteHarness />);
+    await askQuestion("What's a page?");
+    const first = await screen.findByRole("button", { name: "Promote answer 1" });
+
+    const stream = manualStream();
+    await askQuestion("And the TLB?");
+    await stream.send(sseEvent("text", { text: "Half an ans" }));
+
+    expect(await screen.findByText("Half an ans")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Promote answer 2" })).not.toBeInTheDocument();
+    expect(first).toBeDisabled();
+  });
+
+  it("reads Promoting… while sent, and the others are disabled", async () => {
+    serveSources();
+    serveStream(askEvents(), askEvents());
+    const held = holdPromote();
+    renderWithQuery(<PromoteHarness />);
+    await askQuestion("What's a page?");
+    await askQuestion("And the TLB?");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Promote answer 2" }));
+
+    const pending = await screen.findByRole("button", { name: "Promoting… answer 2" });
+    expect(pending).toHaveTextContent(/^Promoting…/);
+    expect(pending).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Promote answer 1" })).toBeDisabled();
+    expect(held.sent).toEqual([
+      {
+        question: "And the TLB?",
+        answer:
+          "A page is a fixed-size block of virtual memory. The TLB caches recent translations." +
+          " That's all the sources say.",
+        citations: [
+          { source_id: "s1", chunk_ids: ["c1", "c2"] },
+          { source_id: "s2", chunk_ids: ["c9"] },
+        ],
+        after_block_id: "b1",
+        model: ASK_ANSWER.model,
+      },
+    ]);
+  });
+
+  it("a failed promote shows the server's message under that answer, with Reload doc when the text is gone", async () => {
+    serveSources();
+    serveStream(askEvents(), askEvents());
+    const detail =
+      "The text this answer was about isn't in this doc any more. Reload the doc, then ask again.";
+    servePromoteError(409, detail);
+    const onReload = vi.fn();
+    renderWithQuery(<PromoteHarness onReload={onReload} />);
+    await askQuestion("What's a page?");
+    await askQuestion("And the TLB?");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Promote answer 1" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(detail);
+    // Under answer 1's button, before answer 2's.
+    const second = screen.getByRole("button", { name: "Promote answer 2" });
+    expect(alert.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(within(alert).getByRole("button", { name: "Reload doc" }));
+    expect(onReload).toHaveBeenCalledOnce();
+  });
+
+  it("other failures keep their copy", async () => {
+    serveSources();
+    serveStream(askEvents());
+    servePromoteError(500);
+    renderWithQuery(<PromoteHarness />);
+    await askQuestion("What's a page?");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Promote answer 1" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't promote this answer. Try again.");
+
+    server.use(http.post(PROMOTE, () => HttpResponse.error()));
+    await userEvent.click(screen.getByRole("button", { name: "Promote answer 1" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't promote this answer. Check your connection and try again.",
+      ),
+    );
+  });
+
+  it("a signed-out promote asks to sign in again", async () => {
+    serveSources();
+    serveStream(askEvents());
+    servePromoteError(401, "Not signed in");
+    renderWithQuery(<PromoteHarness />);
+    await askQuestion("What's a page?");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Promote answer 1" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended. Sign in again to promote this answer.");
+    expect(within(alert).getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("/sign-in?callbackURL="),
+    );
+  });
+
+  it("an answer over 20,000 code points says it's too long to promote", async () => {
+    serveSources();
+    // 20,001 code points, but 40,002 UTF-16 units: counted as code points.
+    const long: AskAnswer = { ...ASK_ANSWER, segments: [{ text: "😀".repeat(20_001), citations: [] }] };
+    const fits: AskAnswer = { ...ASK_ANSWER, segments: [{ text: "😀".repeat(20_000), citations: [] }] };
+    serveStream(askEvents(long, []), askEvents(fits, []));
+    renderWithQuery(<PromoteHarness />);
+
+    await askQuestion("Say a lot");
+    expect(await screen.findByText("This answer is too long to promote.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Promote answer 1" })).not.toBeInTheDocument();
+
+    await askQuestion("A bit less");
+    expect(await screen.findByRole("button", { name: "Promote answer 2" })).toBeInTheDocument();
+  });
+
+  it("without the promote prop the panel is as before", async () => {
+    serveSources();
+    serveStream();
+    renderPanel();
+    await askQuestion("What's a page?");
+
+    expect(await screen.findByText(/A page is a fixed-size block of virtual memory/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Promote/ })).not.toBeInTheDocument();
+  });
+});
