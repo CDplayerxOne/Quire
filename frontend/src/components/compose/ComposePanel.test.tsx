@@ -71,9 +71,25 @@ function manualStream() {
   };
 }
 
-function Harness({ onClose = () => {} }: { onClose?: () => void }) {
+function Harness({
+  onClose = () => {},
+  initialPrompt,
+  initialPicked,
+}: {
+  onClose?: () => void;
+  initialPrompt?: string;
+  initialPicked?: string[];
+}) {
   const compose = useCompose(DOC.id);
-  return <ComposePanel doc={DOC} compose={compose} onClose={onClose} />;
+  return (
+    <ComposePanel
+      doc={DOC}
+      compose={compose}
+      onClose={onClose}
+      initialPrompt={initialPrompt}
+      initialPicked={initialPicked}
+    />
+  );
 }
 
 function renderPanel(onClose?: () => void) {
@@ -114,6 +130,35 @@ describe("ComposePanel", () => {
     serveSources();
     renderPanel();
     expect(prompt()).toHaveFocus();
+  });
+
+  it("starts with the given prompt and picks, focused with the caret at the end", async () => {
+    serveSources();
+    const text = "Update the block that starts “Swapping.” so it matches “Textbook ch. 9” as it is now.";
+    renderWithQuery(<Harness initialPrompt={text} initialPicked={["s2"]} />);
+    const box = prompt() as HTMLTextAreaElement;
+    expect(box).toHaveValue(text);
+    expect(box).toHaveFocus();
+    expect(box.selectionStart).toBe(text.length);
+    expect(box.selectionEnd).toBe(text.length);
+    expect(screen.getByText("Stacks: 1 source")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Textbook ch\. 9/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: /Lecture 7 slides/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("Send sends the prefilled prompt and those source_ids", async () => {
+    serveSources();
+    const sent = serveStream();
+    renderWithQuery(<Harness initialPrompt="Update it." initialPicked={["s2", "s1"]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ prompt: "Update it.", source_ids: ["s2", "s1"], session_id: null });
   });
 
   it("sends the prompt with the picked sources on Ctrl+Enter and on Send", async () => {

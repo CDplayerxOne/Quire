@@ -25,6 +25,10 @@ export interface ComposePanelProps {
   compose: ComposeState;
   /** Close and Escape ask this; the doc screen decides (it confirms while a prompt runs). */
   onClose: () => void;
+  /** A prompt to start with, such as Lens's Propose update. Read on mount only. */
+  initialPrompt?: string;
+  /** Sources to start with picked. Read on mount only. */
+  initialPicked?: string[];
 }
 
 /**
@@ -32,15 +36,26 @@ export interface ComposePanelProps {
  * prompt, watch it work, then read what it proposed. Nothing here writes to
  * the doc: changes are only proposed (SPEC §3).
  */
-export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
+export function ComposePanel({
+  doc,
+  compose,
+  onClose,
+  initialPrompt = "",
+  initialPicked = NO_PICKS,
+}: ComposePanelProps) {
   const queryClient = useQueryClient();
-  const [picked, setPicked] = useState<string[]>([]);
-  const [prompt, setPrompt] = useState("");
+  // Initial values only: to start again from new ones, the doc screen remounts the panel.
+  const [picked, setPicked] = useState<string[]>(initialPicked);
+  const [prompt, setPrompt] = useState(initialPrompt);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
 
   useEffect(() => {
-    textarea.current?.focus();
+    const box = textarea.current;
+    if (!box) return;
+    box.focus();
+    // A prefilled prompt is there to be added to: the caret goes at its end.
+    box.setSelectionRange(box.value.length, box.value.length);
   }, []);
 
   const canSend = !compose.running && prompt.trim() !== "";
@@ -186,6 +201,8 @@ export function ComposePanel({ doc, compose, onClose }: ComposePanelProps) {
     </aside>
   );
 }
+
+const NO_PICKS: string[] = [];
 
 function stacksChip(count: number): string {
   if (count === 0) return "Stacks: no sources";
