@@ -1,0 +1,334 @@
+"""Compose: turn a prompt into proposed changes to a doc (SPEC §3). Access checks are the caller's.
+
+Compose never writes to the doc. It stores ProposedChanges, which the user
+accepts or rejects one by one.
+
+Compose sees only the sources the user picked, sent whole. There's no search
+or ranking, so nothing here settles the search scope (SPEC §10, open), and it
+doesn't need the Stacks index. The cap on their size keeps each request's
+cost on the user's own key reasonable.
+
+What Claude returns is untrusted data. Every change is checked against the
+doc as it was sent: a change that names a block the doc doesn't have, quotes
+text that isn't in its block exactly once, or fails validation is dropped.
+Nothing about a dropped change is logged but the count.
+"""
+
+import logging
+import uuid
+from dataclasses import dataclass
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from sqlalchemy import func
+from sqlmodel import Session, col, select
+
+from ..db.models import ComposeSession, Doc, ProposedChange, StacksSource, Workspace
+from ..schemas.compose import (
+    ChangePayload,
+    ComposeRequest,
+    ComposeResponse,
+    ComposeSessionDetail,
+    ComposeSessionRead,
+    DeleteBlock,
+    EditText,
+    InsertBlock,
+    ProposedChangeRead,
+    Summary,
+)
+from ..schemas.docs import TextBlock
+from . import api_keys, claude, compose_prompt
+from .anchors import AnchorRangeError, anchor_at
+from .api_keys import KeyBox
+from .claude import ClaudeClientFactory, ClaudeError
+from .workspace_access import (
+    ComposeSessionNotFoundError,
+    DocNotFoundError,
+    StacksSourceNotFoundError,
+    owned_compose_session,
+)
+
+logger = logging.getLogger(__name__)
+
+# All picked sources together, in code points.
+MAX_SOURCE_TEXT = 400_000
+# Claude's note is shown to the user; a runaway one is cut.
+MAX_MESSAGE = 2_000
+
+SOURCES_TOO_LONG = "These sources are too long to use together. Pick fewer sources."
+
+
+class SourcesTooLongError(Exception):
+    def __init__(self) -> None:
+        super().__init__(SOURCES_TOO_LONG)
+
+
+# What Claude sends back (compose_prompt.OUTPUT_SCHEMA), checked again here
+# because model output is never trusted.
+class _Raw(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class _RawEdit(_Raw):
+    kind: Literal["edit_text"]
+    block_id: uuid.UUID = Field(strict=False)
+    quote: str
+    replacement: str
+    summary: Summary
+
+
+class _RawInsert(_Raw):
+    kind: Literal["insert_block"]
+    after_block_id: uuid.UUID | None = Field(strict=False)
+    markdown: str
+    summary: Summary
+
+
+class _RawDelete(_Raw):
+    kind: Literal["delete_block"]
+    block_id: uuid.UUID = Field(strict=False)
+    summary: Summary
+
+
+_RAW_CHANGE: TypeAdapter[_RawEdit | _RawInsert | _RawDelete] = TypeAdapter(
+    Annotated[_RawEdit | _RawInsert | _RawDelete, Field(discriminator="kind")]
+)
+
+
+@dataclass(frozen=True)
+class _Usable:
+    payload: ChangePayload
+    summary: str
+
+
+def _picked_sources(
+    session: Session, workspace_id: int, source_ids: list[uuid.UUID]
+) -> list[StacksSource]:
+    if not source_ids:
+        return []
+    sources = list(
+        session.exec(
+            select(StacksSource).where(
+                col(StacksSource.public_id).in_(source_ids),
+                StacksSource.workspace_id == workspace_id,
+            )
+        ).all()
+    )
+    if len(sources) != len(source_ids):
+        raise StacksSourceNotFoundError
+    if sum(len(source.text) for source in sources) > MAX_SOURCE_TEXT:
+        raise SourcesTooLongError
+    return sources
+
+
+def _session_for_doc(
+    session: Session, user_id: int, doc_id: int, session_id: uuid.UUID
+) -> ComposeSession:
+    compose_session = owned_compose_session(session, user_id, session_id)
+    if compose_session.doc_id != doc_id:
+        raise ComposeSessionNotFoundError
+    return compose_session
+
+
+def _usable(raw: Any, blocks: list[dict[str, Any]]) -> _Usable | None:
+    """The stored form of one change Claude proposed, or None if it doesn't fit the doc."""
+    try:
+        change = _RAW_CHANGE.validate_python(raw)
+    except ValidationError:
+        return None
+    by_id = {block["id"]: block for block in blocks}
+    payload: ChangePayload
+    try:
+        if isinstance(change, _RawEdit):
+            block = by_id.get(str(change.block_id))
+            if block is None or block["type"] != "text" or not change.quote:
+                return None
+            markdown = block.get("markdown", "")
+            start = markdown.find(change.quote)
+            # Exactly once, counting overlapping repeats, or the range is ambiguous.
+            if start == -1 or markdown.find(change.quote, start + 1) != -1:
+                return None
+            anchor = anchor_at(change.block_id, markdown, start, start + len(change.quote))
+            payload = EditText(anchor=anchor, markdown=change.replacement)
+        elif isinstance(change, _RawInsert):
+            if change.after_block_id is not None and str(change.after_block_id) not in by_id:
+                return None
+            if not change.markdown.strip():
+                return None
+            # A fresh id: Claude never chooses a block's id.
+            new_block = TextBlock(id=uuid.uuid4(), type="text", markdown=change.markdown)
+            payload = InsertBlock(after_block_id=change.after_block_id, block=new_block)
+        else:
+            if str(change.block_id) not in by_id:
+                return None
+            payload = DeleteBlock(block_id=change.block_id)
+    except (AnchorRangeError, ValidationError):
+        return None
+    return _Usable(payload=payload, summary=change.summary)
+
+
+def _usable_changes(
+    output: dict[str, Any], blocks: list[dict[str, Any]]
+) -> tuple[str, list[_Usable]]:
+    message = output.get("message")
+    raw_changes = output.get("changes")
+    if not isinstance(message, str) or not isinstance(raw_changes, list):
+        logger.warning("Compose output is missing its message or changes")
+        raise ClaudeError(claude.COMPOSE_UNUSABLE)
+    considered = raw_changes[: compose_prompt.MAX_CHANGES]
+    usable = [change for raw in considered if (change := _usable(raw, blocks)) is not None]
+    dropped = len(raw_changes) - len(usable)
+    if dropped:
+        logger.info("Compose dropped %d of %d proposed changes", dropped, len(raw_changes))
+    if raw_changes and not usable:
+        raise ClaudeError(claude.COMPOSE_UNUSABLE)
+    return message.strip()[:MAX_MESSAGE], usable
+
+
+def _session_read(compose_session: ComposeSession, doc_public_id: uuid.UUID) -> ComposeSessionRead:
+    return ComposeSessionRead.model_validate(
+        {
+            "id": compose_session.public_id,
+            "doc_id": doc_public_id,
+            "created_at": compose_session.created_at,
+            "updated_at": compose_session.updated_at,
+        }
+    )
+
+
+def _change_read(
+    change: ProposedChange, session_public_id: uuid.UUID, doc_public_id: uuid.UUID
+) -> ProposedChangeRead:
+    return ProposedChangeRead.model_validate(
+        {
+            "id": change.public_id,
+            "session_id": session_public_id,
+            "doc_id": doc_public_id,
+            "position": change.position,
+            "kind": change.kind,
+            "change": change.change,
+            "summary": change.summary,
+            "prompt": change.prompt,
+            "status": change.status,
+            "base_revision": change.base_revision,
+            "created_at": change.created_at,
+            "decided_at": change.decided_at,
+        }
+    )
+
+
+def propose(
+    session: Session,
+    box: KeyBox,
+    make_client: ClaudeClientFactory,
+    user_id: int,
+    doc: Doc,
+    workspace: Workspace,
+    body: ComposeRequest,
+) -> ComposeResponse:
+    """Ask Claude for changes to `doc` and store the ones that fit. The doc isn't changed.
+
+    Raises StacksSourceNotFoundError, SourcesTooLongError,
+    ComposeSessionNotFoundError, KeyNotSavedError or UndecryptableKeyError
+    before Claude is called; ClaudeError if Claude fails or proposes nothing
+    usable; DocNotFoundError if the doc was deleted meanwhile.
+    """
+    assert doc.id is not None and workspace.id is not None
+    # Copied out: the rollback below expires every loaded row.
+    doc_id, doc_public_id, workspace_id = doc.id, doc.public_id, workspace.id
+    title, blocks, revision = doc.title, list(doc.blocks), doc.revision
+
+    sources = _picked_sources(session, workspace_id, body.source_ids)
+    session_pk: int | None = None
+    if body.session_id is not None:
+        session_pk = _session_for_doc(session, user_id, doc_id, body.session_id).id
+    api_key = api_keys.load_key(session, box, user_id, api_keys.ANTHROPIC)
+    picked = sorted(
+        ({"id": str(source.public_id), "content_hash": source.content_hash} for source in sources),
+        key=lambda item: item["id"],
+    )
+    texts = [
+        compose_prompt.SourceText(id=source.public_id, title=source.title, text=source.text)
+        for source in sources
+    ]
+    # End the read: no transaction stays open while Claude works.
+    session.rollback()
+
+    reply = claude.compose_changes(
+        make_client(api_key),
+        sources_json=compose_prompt.sources_context(texts) if texts else None,
+        doc_json=compose_prompt.doc_context(title, blocks),
+        prompt=body.prompt,
+    )
+    message, usable = _usable_changes(reply.output, blocks)
+
+    # FOR SHARE: the doc can't be deleted while its changes are written.
+    if (
+        session.exec(select(Doc.id).where(Doc.id == doc_id).with_for_update(read=True)).first()
+        is None
+    ):
+        session.rollback()
+        raise DocNotFoundError
+    if session_pk is None:
+        compose_session = ComposeSession(workspace_id=workspace_id, doc_id=doc_id, user_id=user_id)
+        session.add(compose_session)
+        session.flush()
+        next_position = 0
+    else:
+        # Locked, so two prompts into one session can't take the same positions.
+        found = session.exec(
+            select(ComposeSession).where(ComposeSession.id == session_pk).with_for_update()
+        ).first()
+        if found is None:
+            session.rollback()
+            raise ComposeSessionNotFoundError
+        compose_session = found
+        compose_session.updated_at = func.now()  # type: ignore[assignment]
+        last = session.exec(
+            select(func.max(ProposedChange.position)).where(ProposedChange.session_id == session_pk)
+        ).one()
+        next_position = 0 if last is None else last + 1
+
+    assert compose_session.id is not None
+    changes = [
+        ProposedChange(
+            session_id=compose_session.id,
+            doc_id=doc_id,
+            position=next_position + offset,
+            kind=item.payload.kind,
+            change=item.payload.model_dump(mode="json"),
+            summary=item.summary,
+            prompt=body.prompt,
+            # The column holds 64 characters; model ids are far shorter.
+            model=reply.model[:64],
+            sources=picked,
+            base_revision=revision,
+        )
+        for offset, item in enumerate(usable)
+    ]
+    session.add_all(changes)
+    session.commit()
+    session.refresh(compose_session)
+    for change in changes:
+        session.refresh(change)
+    return ComposeResponse(
+        session=_session_read(compose_session, doc_public_id),
+        message=message,
+        changes=[_change_read(c, compose_session.public_id, doc_public_id) for c in changes],
+    )
+
+
+def read_session(session: Session, compose_session: ComposeSession) -> ComposeSessionDetail:
+    """A session and all its changes, whatever their status, in order."""
+    doc_public_id = session.exec(
+        select(Doc.public_id).where(Doc.id == compose_session.doc_id)
+    ).one()
+    changes = session.exec(
+        select(ProposedChange)
+        .where(ProposedChange.session_id == compose_session.id)
+        .order_by(col(ProposedChange.position))
+    ).all()
+    return ComposeSessionDetail(
+        session=_session_read(compose_session, doc_public_id),
+        changes=[_change_read(c, compose_session.public_id, doc_public_id) for c in changes],
+    )

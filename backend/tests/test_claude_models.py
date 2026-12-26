@@ -23,6 +23,17 @@ def test_model_ids_live_in_one_module() -> None:
     assert elsewhere == []
 
 
+def test_compose_uses_opus_at_medium_effort() -> None:
+    from app import claude_models
+
+    assert claude_models.COMPOSE.model == claude_models.OPUS
+    assert claude_models.COMPOSE.effort == "medium"
+    # Streamed, so a long proposal fits without hitting request timeouts.
+    assert claude_models.COMPOSE.max_tokens == 64000
+    # Longer than the default key check, shorter than the SDK's ten minutes.
+    assert claude_models.COMPOSE_TIMEOUT == 120.0
+
+
 def test_embedding_model_lives_in_the_same_module() -> None:
     from app import claude_models
 
