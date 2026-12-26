@@ -584,6 +584,25 @@ describe("AskPanel Promote", () => {
     ]);
   });
 
+  it("asks nothing while an answer is being promoted", async () => {
+    // A promote that lands closes the thread, which would discard a new question.
+    serveSources();
+    const asked = serveStream(askEvents());
+    holdPromote();
+    renderWithQuery(<PromoteHarness />);
+    await askQuestion("What's a page?");
+    await userEvent.click(await screen.findByRole("button", { name: "Promote answer 1" }));
+    await screen.findByRole("button", { name: "Promoting… answer 1" });
+
+    const field = screen.getByRole("textbox", { name: /question/ });
+    await userEvent.type(field, "And the TLB?");
+    expect(send()).toBeDisabled();
+    await userEvent.type(field, "{Control>}{Enter}{/Control}");
+
+    expect(asked).toHaveLength(1);
+    expect(field).toHaveValue("And the TLB?");
+  });
+
   it("a failed promote shows the server's message under that answer, with Reload doc when the text is gone", async () => {
     serveSources();
     serveStream(askEvents(), askEvents());
