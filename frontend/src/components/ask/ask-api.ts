@@ -1,5 +1,6 @@
+import type { ComposeResult } from "@/components/compose/compose-api";
 import type { CitationRef } from "@/components/lens/citations";
-import { ApiError, apiEventStream } from "@/lib/api";
+import { ApiError, apiEventStream, apiFetch } from "@/lib/api";
 
 /*
  * Ask's stream route, as the backend serves it (backend README, "Ask API").
@@ -149,4 +150,66 @@ export async function streamAsk(
   if (failure) throw failure;
   if (!answer) throw new ApiError(0, null);
   return answer;
+}
+
+/** The answer as plain text, as history and Promote send it. */
+export function answerText(answer: AskAnswer): string {
+  return answer.segments.map((s) => s.text).join("");
+}
+
+/** The longest answer Promote takes, in code points (backend: PromoteRequest.answer). */
+export const MAX_PROMOTE_ANSWER = 20_000;
+/** The most citations, and chunk ids per citation, Promote takes (backend: PromoteRequest). */
+const MAX_PROMOTE_CITATIONS = 50;
+const MAX_PROMOTE_CHUNKS = 20;
+
+/** Where a promoted answer's claims come from. */
+export interface PromoteCitation {
+  source_id: string;
+  chunk_ids: string[];
+}
+
+/** `POST /docs/{id}/ask/promote`'s body (backend README, "Ask API": Promote). */
+export interface PromoteRequest {
+  /** The question, which becomes the proposed change's prompt. */
+  question: string;
+  answer: string;
+  citations: PromoteCitation[];
+  /** The quoted block the answer goes after; null puts it at the top. */
+  after_block_id: string | null;
+  model: string;
+}
+
+/** The body that promotes one finished answer from a thread about `quote`. */
+export function promoteRequest(
+  turn: { question: string; answer: AskAnswer },
+  quote: AskQuote | null,
+): PromoteRequest {
+  return {
+    question: turn.question,
+    answer: answerText(turn.answer),
+    citations: turn.answer.citations.slice(0, MAX_PROMOTE_CITATIONS).map((c) => ({
+      source_id: c.source_id,
+      chunk_ids: c.chunk_ids.slice(0, MAX_PROMOTE_CHUNKS),
+    })),
+    after_block_id: quote?.block_id ?? null,
+    model: turn.answer.model,
+  };
+}
+
+/**
+ * Promotes an answer: the server proposes it as one new quote block in a new
+ * Compose session, without calling Claude. Nothing changes in the doc until
+ * that change is accepted (SPEC §3). A 409 means the quoted text is gone.
+ */
+export function promoteAnswer(
+  docId: string,
+  request: PromoteRequest,
+  signal?: AbortSignal,
+): Promise<ComposeResult> {
+  return apiFetch<ComposeResult>(`/docs/${segment(docId)}/ask/promote`, {
+    method: "POST",
+    json: request,
+    signal,
+  });
 }

@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { streamAsk, type AskAnswer, type AskProgress, type AskQuote, type AskTurn } from "./ask-api";
+import {
+  answerText,
+  streamAsk,
+  type AskAnswer,
+  type AskProgress,
+  type AskQuote,
+  type AskTurn,
+} from "./ask-api";
 
 /** The most earlier turns one question carries (backend: AskRequest.history). */
 export const MAX_HISTORY = 10;
@@ -39,11 +46,6 @@ export interface AskState {
   progress: AskProgress | null;
   /** Why the last question failed; cleared by the next one. */
   error: unknown;
-}
-
-/** The answer as plain text, as history sends it back. */
-export function answerText(answer: AskAnswer): string {
-  return answer.segments.map((s) => s.text).join("");
 }
 
 /**

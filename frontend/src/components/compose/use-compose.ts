@@ -13,6 +13,7 @@ import {
   rejectChange,
   streamCompose,
   type ComposeProgress,
+  type ComposeResult,
   type ProposedChange,
 } from "./compose-api";
 
@@ -56,6 +57,12 @@ export interface ComposeState {
   abort: () => void;
   /** Ends the session in the interface: aborts any run and forgets every turn. */
   reset: () => void;
+  /**
+   * Starts over with a session made elsewhere (Ask's Promote) as its first
+   * turn, so its changes get the usual review cards and later prompts add to
+   * it. Does nothing while a prompt runs.
+   */
+  adopt: (result: ComposeResult, prompt: string) => void;
 
   /** The changes still waiting for a decision, in position order. */
   pendingChanges: ProposedChange[];
@@ -143,6 +150,19 @@ export function useCompose(docId: string): ComposeState {
     setFailedChangeId(null);
     setAnnouncement("");
   }, [abort]);
+
+  const adopt = useCallback(
+    (result: ComposeResult, prompt: string) => {
+      if (controller.current) return;
+      reset();
+      const ordered = [...result.changes].sort((a, b) => a.position - b.position);
+      setSessionId(result.session.id);
+      setTurns([{ prompt, message: result.message, changeIds: ordered.map((c) => c.id) }]);
+      setChanges(ordered);
+      setAnnouncement("Answer promoted. Accept or reject change 1 in the doc.");
+    },
+    [reset],
+  );
 
   const run = useCallback(
     async (prompt: string, sourceIds: string[]) => {
@@ -308,5 +328,6 @@ export function useCompose(docId: string): ComposeState {
     run,
     abort,
     reset,
+    adopt,
   };
 }
