@@ -6,6 +6,7 @@ Logic lives in app/services/compose.py.
 import uuid
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
@@ -22,6 +23,7 @@ from ..schemas.compose import (
 from ..services import compose, compose_events, docs
 from ..services.api_keys import KeyBox, KeyNotSavedError, UndecryptableKeyError, get_key_box
 from ..services.claude import ClaudeClientFactory, ClaudeError, get_claude_client_factory
+from ..services.stacks_index import get_embedding_transport
 from ..services.workspace_access import (
     ComposeSessionNotFoundError,
     DocNotFoundError,
@@ -36,6 +38,8 @@ from .docs import STALE_DETAIL
 router = APIRouter(tags=["compose"])
 
 UserId = Annotated[int, Depends(get_current_user_id)]
+# Voyage's transport, for Stacks search; tests replace it.
+EmbeddingTransport = Annotated[httpx.BaseTransport | None, Depends(get_embedding_transport)]
 
 NO_KEY_DETAIL = "Add your Claude API key in settings to use AI."
 DOC_NOT_FOUND = "Doc not found"
@@ -87,10 +91,11 @@ def propose_changes(
     user_id: UserId,
     box: Annotated[KeyBox, Depends(get_key_box)],
     make_client: Annotated[ClaudeClientFactory, Depends(get_claude_client_factory)],
+    transport: EmbeddingTransport,
 ) -> ComposeResponse:
     try:
         doc, workspace = owned_doc(session, user_id, doc_id)
-        return compose.propose(session, box, make_client, user_id, doc, workspace, body)
+        return compose.propose(session, box, make_client, user_id, doc, workspace, body, transport)
     except _COMPOSE_ERRORS as error:
         raise _compose_http_error(error) from None
 
@@ -107,11 +112,12 @@ def stream_changes(
     user_id: UserId,
     box: Annotated[KeyBox, Depends(get_key_box)],
     make_client: Annotated[ClaudeClientFactory, Depends(get_claude_client_factory)],
+    transport: EmbeddingTransport,
 ) -> StreamingResponse:
     """Compose as server-sent events: checks fail as plain HTTP, then progress and the result."""
     try:
         doc, workspace = owned_doc(session, user_id, doc_id)
-        prepared = compose.prepare(session, box, user_id, doc, workspace, body)
+        prepared = compose.prepare(session, box, user_id, doc, workspace, body, transport)
     except _COMPOSE_ERRORS as error:
         raise _compose_http_error(error) from None
     # The request's session would otherwise hold a pooled connection for the

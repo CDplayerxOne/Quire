@@ -6,9 +6,9 @@ preview: the stored doc is the final text, split again, because a
 server-side fallback can continue the text after the deltas were read.
 
 The doc is written only when the build finishes, in one commit, so nothing
-partial is ever stored. Like Compose, the build reads only the picked
-sources, sent whole: no search, so nothing here settles the search scope
-(SPEC §10, open). The brief and the sources used aren't recorded yet.
+partial is ever stored. The sources go as their chunks, each with a short
+ref, as Compose's do. The build reads only picked sources; Compose and Ask
+also search (SPEC §10). The brief and the sources used aren't recorded yet.
 """
 
 import logging
@@ -52,6 +52,8 @@ class Prepared:
     workspace_public_id: uuid.UUID
     title: str | None
     sources_json: str | None
+    # What each chunk ref in sources_json names.
+    chunk_refs: dict[str, compose_prompt.ChunkRef]
     brief_json: str
     # Kept out of reprs, so it can't show in a traceback or a log line.
     api_key: str = field(repr=False)
@@ -70,16 +72,14 @@ def prepare(
     workspace_id, workspace_public_id = workspace.id, workspace.public_id
     sources = compose.picked_sources(session, workspace_id, body.source_ids)
     api_key = api_keys.load_key(session, box, user_id, api_keys.ANTHROPIC)
-    texts = [
-        compose_prompt.SourceText(id=source.public_id, title=source.title, text=source.text)
-        for source in sources
-    ]
+    texts, chunk_refs = compose.chunked_sources(session, sources)
     session.rollback()
     return Prepared(
         workspace_id=workspace_id,
         workspace_public_id=workspace_public_id,
         title=body.title,
         sources_json=compose_prompt.sources_context(texts) if texts else None,
+        chunk_refs=chunk_refs,
         brief_json=doc_build_prompt.brief_context(body.brief, body.title),
         api_key=api_key,
     )

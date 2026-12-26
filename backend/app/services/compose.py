@@ -3,10 +3,12 @@
 Compose never writes to the doc. It stores ProposedChanges, which the user
 accepts or rejects one by one.
 
-Compose sees only the sources the user picked, sent whole. There's no search
-or ranking, so nothing here settles the search scope (SPEC §10, open), and it
-doesn't need the Stacks index. The cap on their size keeps each request's
-cost on the user's own key reasonable.
+Compose reads the sources the user picked, sent whole as their chunks, and
+also searches the rest of the doc's workspace in Stacks for the prompt
+(stacks_search, SPEC §10 "AI search scope"): up to 8 found chunks go after
+the cached doc, so search never changes the cached prefix. If search can't
+run, Compose uses the picked sources only. The cap on the picked sources'
+size keeps each request's cost on the user's own key reasonable.
 
 What Claude returns is untrusted data. Every change is checked against the
 doc as it was sent: a change that names a block the doc doesn't have, quotes
@@ -24,11 +26,20 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from ..db.models import ComposeSession, Doc, DocVersion, ProposedChange, StacksSource, Workspace
+from ..db.models import (
+    ComposeSession,
+    Doc,
+    DocVersion,
+    ProposedChange,
+    StacksChunk,
+    StacksSource,
+    Workspace,
+)
 from ..schemas.compose import (
     AcceptResponse,
     ChangePayload,
@@ -43,7 +54,7 @@ from ..schemas.compose import (
     Summary,
 )
 from ..schemas.docs import Blocks, TextBlock
-from . import api_keys, claude, compose_prompt, docs
+from . import api_keys, claude, compose_prompt, docs, stacks_search
 from .anchors import AnchorRangeError, anchor_at, reanchor
 from .api_keys import KeyBox
 from .claude import ClaudeClientFactory, ClaudeError
@@ -156,6 +167,48 @@ def picked_sources(
     return sources
 
 
+def chunked_sources(
+    session: Session, sources: list[StacksSource]
+) -> tuple[list[compose_prompt.SourceText], dict[str, compose_prompt.ChunkRef]]:
+    """The sources as Compose and the doc build send them, and what each chunk ref names.
+
+    Sources go in id order and their chunks in position order, numbered c1, c2,
+    ... across all of them, so the same picks give the same refs and bytes.
+    """
+    ordered = sorted(sources, key=lambda source: str(source.public_id))
+    by_source: dict[int | None, list[StacksChunk]] = {source.id: [] for source in ordered}
+    if ordered:
+        rows = session.exec(
+            select(StacksChunk)
+            .where(col(StacksChunk.source_id).in_(list(by_source)))
+            .order_by(col(StacksChunk.source_id), col(StacksChunk.position))
+        ).all()
+        for row in rows:
+            by_source[row.source_id].append(row)
+    texts: list[compose_prompt.SourceText] = []
+    refs: dict[str, compose_prompt.ChunkRef] = {}
+    for source in ordered:
+        chunks = []
+        for row in by_source[source.id]:
+            ref = f"c{len(refs) + 1}"
+            refs[ref] = compose_prompt.ChunkRef(
+                chunk_id=row.public_id, source_id=source.public_id, content_hash=row.content_hash
+            )
+            chunks.append(
+                compose_prompt.SourceChunk(
+                    ref=ref,
+                    chunk_id=row.public_id,
+                    source_id=source.public_id,
+                    content_hash=row.content_hash,
+                    text=row.text,
+                )
+            )
+        texts.append(
+            compose_prompt.SourceText(id=source.public_id, title=source.title, chunks=tuple(chunks))
+        )
+    return texts, refs
+
+
 def _session_for_doc(
     session: Session, user_id: int, doc_id: int, session_id: uuid.UUID
 ) -> ComposeSession:
@@ -263,10 +316,15 @@ class Prepared:
     blocks: list[dict[str, Any]]
     revision: int
     session_pk: int | None
+    # Every source the request carries (picked and found), as each change records them.
     picked: list[dict[str, str]]
     sources_json: str | None
+    # What each chunk ref in sources_json and found_json names, for checking what Claude cites.
+    chunk_refs: dict[str, compose_prompt.ChunkRef]
     doc_json: str
     prompt: str
+    # Chunks search found outside the picked sources, or None when it found none.
+    found_json: str | None
     # Kept out of reprs, so it can't show in a traceback or a log line.
     api_key: str = field(repr=False)
 
@@ -278,13 +336,15 @@ def prepare(
     doc: Doc,
     workspace: Workspace,
     body: ComposeRequest,
+    transport: httpx.BaseTransport | None = None,
 ) -> Prepared:
-    """Check a Compose request and gather what the call needs. Nothing is sent yet.
+    """Check a Compose request and gather what the call needs, search included. Nothing is sent yet.
 
     Raises StacksSourceNotFoundError, SourcesTooLongError,
     ComposeSessionNotFoundError, DocTooLongError, KeyNotSavedError or
-    UndecryptableKeyError. Ends the read, so no transaction stays open while
-    Claude works.
+    UndecryptableKeyError. Search failures never raise. Ends the read, so no
+    transaction stays open while Voyage or Claude works. `transport` is
+    Voyage's (tests replace it).
     """
     assert doc.id is not None and workspace.id is not None
     # Copied out: the rollback below expires every loaded row.
@@ -303,11 +363,23 @@ def prepare(
         ({"id": str(source.public_id), "content_hash": source.content_hash} for source in sources),
         key=lambda item: item["id"],
     )
-    texts = [
-        compose_prompt.SourceText(id=source.public_id, title=source.title, text=source.text)
-        for source in sources
-    ]
+    texts, chunk_refs = chunked_sources(session, sources)
+    picked_pks = {source.id for source in sources if source.id is not None}
     session.rollback()
+    found = stacks_search.search(
+        session, workspace_id, body.prompt, exclude_source_ids=picked_pks, transport=transport
+    )
+    found_refs = []
+    for chunk in found:
+        ref = f"c{len(chunk_refs) + 1}"
+        chunk_refs[ref] = compose_prompt.ChunkRef(
+            chunk_id=chunk.chunk_id, source_id=chunk.source_id, content_hash=chunk.content_hash
+        )
+        found_refs.append((ref, chunk))
+    # A change records every source it was given: the picked ones, then those search
+    # found chunks in (each once), sorted by id.
+    found_sources = {str(chunk.source_id): chunk.source_content_hash for chunk in found}
+    recorded = picked + [{"id": i, "content_hash": h} for i, h in found_sources.items()]
     return Prepared(
         doc_id=doc_id,
         doc_public_id=doc_public_id,
@@ -316,10 +388,12 @@ def prepare(
         blocks=blocks,
         revision=revision,
         session_pk=session_pk,
-        picked=picked,
+        picked=sorted(recorded, key=lambda item: item["id"]),
         sources_json=compose_prompt.sources_context(texts) if texts else None,
+        chunk_refs=chunk_refs,
         doc_json=doc_json,
         prompt=body.prompt,
+        found_json=compose_prompt.found_context(found_refs) if found_refs else None,
         api_key=api_key,
     )
 
@@ -335,6 +409,7 @@ def call(
         sources_json=prepared.sources_json,
         doc_json=prepared.doc_json,
         prompt=prepared.prompt,
+        found_json=prepared.found_json,
         on_progress=on_progress,
     )
 
@@ -418,6 +493,7 @@ def propose(
     doc: Doc,
     workspace: Workspace,
     body: ComposeRequest,
+    transport: httpx.BaseTransport | None = None,
 ) -> ComposeResponse:
     """Ask Claude for changes to `doc` and store the ones that fit, in one request.
 
@@ -427,7 +503,7 @@ def propose(
     Claude fails or proposes nothing usable; DocNotFoundError if the doc was
     deleted meanwhile.
     """
-    prepared = prepare(session, box, user_id, doc, workspace, body)
+    prepared = prepare(session, box, user_id, doc, workspace, body, transport)
     return store(session, prepared, call(make_client, prepared))
 
 

@@ -3,10 +3,13 @@
 Ask is read-only and its threads are temporary: nothing here writes to the
 database. Access checks are the caller's.
 
-Like Compose, Ask reads only the sources the user picked, sent whole, with no
-search over the Stacks index (search scope is open in SPEC §10). Each source
+Like Compose, Ask reads the sources the user picked, sent whole, and also
+searches the rest of the doc's workspace in Stacks for the question and its
+selected text (stacks_search, SPEC §10 "AI search scope"). Each picked source
 goes to Claude as a custom-content document with one text block per Stacks
-chunk, so a citation's block range maps exactly onto chunk ids.
+chunk, so a citation's block range maps exactly onto chunk ids; each found
+chunk is a document of its own, in the question's turn after the cached
+parts. If search can't run, Ask uses the picked sources only.
 
 Citations are untrusted model output. Each is checked against the sources as
 they were sent, and anything out of range is dropped; only the count is
@@ -20,11 +23,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 from sqlmodel import Session, col, select
 
 from ..db.models import Doc, StacksChunk, Workspace
 from ..schemas.ask import AskAnswer, AskCitation, AskRequest, AskSegment
-from . import api_keys, ask_prompt, claude, compose, compose_prompt
+from . import api_keys, ask_prompt, claude, compose, compose_prompt, stacks_search
 from .api_keys import KeyBox
 from .ask_prompt import AskChunk, AskSource
 from .claude import ClaudeClientFactory
@@ -63,6 +67,8 @@ class Prepared:
     question_text: str
     # Kept out of reprs, so it can't show in a traceback or a log line.
     api_key: str = field(repr=False)
+    # Chunks search found, closest first; their documents follow the picked ones.
+    found: tuple[AskSource, ...] = ()
 
 
 def _excerpt(text: str) -> str:
@@ -88,7 +94,7 @@ def _citation(raw: Any, sources: Sequence[AskSource]) -> AskCitation | None:
         chunk_ids=[chunk.id for chunk in cited],
         start=start,
         end=stop,
-        excerpt=_excerpt(source.text[start:stop]),
+        excerpt=_excerpt(source.slice(start, stop)),
     )
 
 
@@ -131,15 +137,18 @@ def prepare(
     doc: Doc,
     workspace: Workspace,
     body: AskRequest,
+    transport: httpx.BaseTransport | None = None,
 ) -> Prepared:
     """Check an Ask request and gather what the call needs. Nothing is sent yet.
 
     Raises StacksSourceNotFoundError, compose.SourcesTooLongError,
     compose.DocTooLongError, QuoteGoneError, QuoteNotTextError,
-    KeyNotSavedError or UndecryptableKeyError. Ends the read, so no
-    transaction stays open while Claude works.
+    KeyNotSavedError or UndecryptableKeyError. Search failures never raise.
+    Ends the read, so no transaction stays open while Voyage or Claude works.
+    `transport` is Voyage's (tests replace it).
     """
     assert workspace.id is not None
+    workspace_id = workspace.id
     # Copied out: the rollback below expires every loaded row.
     title, blocks = doc.title, list(doc.blocks)
 
@@ -181,9 +190,23 @@ def prepare(
             key=lambda source: str(source.id),
         )
     )
+    picked_pks = {source.id for source in picked if source.id is not None}
     session.rollback()
 
     quote = body.quote.text if body.quote is not None else None
+    query = body.question if quote is None else f"{quote}\n\n{body.question}"
+    found = tuple(
+        AskSource(
+            id=chunk.source_id,
+            title=chunk.source_title,
+            text=chunk.text,
+            chunks=(AskChunk(id=chunk.chunk_id, start=chunk.start, end=chunk.end),),
+            text_start=chunk.start,
+        )
+        for chunk in stacks_search.search(
+            session, workspace_id, query, exclude_source_ids=picked_pks, transport=transport
+        )
+    )
     history = tuple(
         (ask_prompt.question_text(quote if index == 0 else None, turn.question), turn.answer)
         for index, turn in enumerate(body.history)
@@ -191,6 +214,7 @@ def prepare(
     question = ask_prompt.question_text(None if history else quote, body.question)
     return Prepared(
         sources=sources,
+        found=found,
         doc_json=doc_json,
         history=history,
         question_text=question,
@@ -211,10 +235,13 @@ def answer(
     reply = claude.answer_question(
         make_client(prepared.api_key),
         documents=ask_prompt.documents(prepared.sources),
+        found_documents=ask_prompt.found_documents(prepared.found),
         doc_json=prepared.doc_json,
         question_text=prepared.question_text,
         history=list(prepared.history),
         on_event=on_event,
         should_stop=should_stop,
     )
-    return cited_answer(reply.content, prepared.sources, reply.model)
+    # document_index counts every document in the request in order: the picked
+    # ones (first message), then the found ones (current turn).
+    return cited_answer(reply.content, prepared.sources + prepared.found, reply.model)

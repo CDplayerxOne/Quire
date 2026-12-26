@@ -28,6 +28,7 @@ def embed(
     *,
     input_type: Literal["query", "document"],
     transport: httpx.BaseTransport | None = None,
+    timeout: float = 30.0,
 ) -> list[list[float]]:
     """Embed one bounded batch. Return vectors in the same order or raise, never partial results."""
     if input_type not in ("document", "query"):
@@ -47,7 +48,7 @@ def embed(
         raise EmbeddingsNotConfigured("Set a valid VOYAGE_API_KEY for Stacks embeddings.")
 
     try:
-        with httpx.Client(transport=transport, timeout=httpx.Timeout(30, connect=5)) as client:
+        with httpx.Client(transport=transport, timeout=httpx.Timeout(timeout, connect=5)) as client:
             response = client.post(
                 "https://api.voyageai.com/v1/embeddings",
                 headers={"Authorization": f"Bearer {key}"},

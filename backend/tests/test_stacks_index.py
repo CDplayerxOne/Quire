@@ -5,12 +5,10 @@ touches the network. TestClient runs background tasks before it returns, so
 a request that schedules indexing has finished indexing when it comes back.
 """
 
-import hashlib
 import json
 import logging
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -27,50 +25,11 @@ from app.services.stacks_index import FAILED, NOT_CONFIGURED, get_embedding_tran
 
 from .auth_helpers import SETTINGS, FakeJwksEndpoint, SigningKey
 from .people import Person
+from .voyage_fakes import PROVIDER_SECRET, FakeVoyage, vector_for
 
 pytestmark = pytest.mark.integration
 
 SECRET_KEY = "test-only"
-PROVIDER_SECRET = "sensitive-from-provider"
-
-
-def vector_for(text_: str) -> list[float]:
-    """A deterministic, nonzero 1024-float vector that differs per text."""
-    first = (int(hashlib.sha256(text_.encode()).hexdigest()[:6], 16) % 997 + 1) / 1000
-    return [first] + [0.5] * 1023
-
-
-@dataclass
-class FakeVoyage:
-    """Records each embeddings request; answers with vectors or a planned failure."""
-
-    requests: list[dict[str, Any]] = field(default_factory=list)
-    # Request number (from 1) -> HTTP status to answer instead.
-    failures: dict[int, int] = field(default_factory=dict)
-    fail_all: int | None = None
-    on_request: Any = None
-
-    def serve(self, request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        self.requests.append(body)
-        if self.on_request is not None:
-            self.on_request(len(self.requests))
-        status = self.fail_all or self.failures.get(len(self.requests))
-        if status:
-            return httpx.Response(status, text=PROVIDER_SECRET)
-        return httpx.Response(
-            200,
-            json={
-                "model": body["model"],
-                "data": [
-                    {"index": i, "embedding": vector_for(t)} for i, t in enumerate(body["input"])
-                ],
-            },
-        )
-
-    @property
-    def sent_texts(self) -> list[str]:
-        return [t for body in self.requests for t in body["input"]]
 
 
 @pytest.fixture

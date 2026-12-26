@@ -39,8 +39,8 @@ Summary = Annotated[
 class ComposeRequest(_Strict):
     """One prompt to Compose, with the Stacks sources it may use.
 
-    Compose sees only the sources picked here (none is fine). `session_id`
-    adds the changes to an earlier session of the same doc.
+    Compose reads the sources picked here (none is fine), plus what Stacks
+    search finds for the prompt. `session_id` adds the changes to an earlier session of the same doc.
     """
 
     prompt: Prompt
