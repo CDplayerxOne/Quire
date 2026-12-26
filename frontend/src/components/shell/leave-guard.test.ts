@@ -19,6 +19,12 @@ describe("confirmLeave", () => {
     expect(confirm).toHaveBeenCalledWith(LEAVE_MESSAGE);
   });
 
+  it("asks with a page's own message when given one", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    expect(confirmLeave(true, "Leave Stacks?")).toBe(false);
+    expect(confirm).toHaveBeenCalledWith("Leave Stacks?");
+  });
+
   it("says what is lost in plain words", () => {
     expect(LEAVE_MESSAGE).toBe("You have unsaved changes. Leave this doc without saving them?");
   });

@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useState } from "react";
 
 import { PdfImport } from "./PdfImport";
 import { SignInAgain } from "@/components/docs/SignInAgain";
@@ -12,12 +13,11 @@ import { sourceHref } from "@/components/stacks/stacks-api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch, ApiError } from "@/lib/api";
 
-interface SourceSummary {
-  id: string;
-  title: string;
-  kind: string;
-  chunk_count: number;
-}
+import { PasteTextSource, type SourceSummary } from "./PasteTextSource";
+
+/** Leaving with a paste-text draft drops a source, not doc edits. */
+const DRAFT_LEAVE_MESSAGE =
+  "You have a source draft that isn't added yet. Leave Stacks without adding it?";
 
 function LoadError({
   error,
@@ -56,6 +56,26 @@ export function StacksHome({
 }) {
   const spaces = useWorkspaces();
   const current = spaces.data?.find((w) => w.id === workspaceId) ?? spaces.data?.[0];
+  return (
+    <ScopedStacks
+      key={current?.id ?? "none"}
+      {...{ spaces, current, workspaceId, accountName }}
+    />
+  );
+}
+
+function ScopedStacks({
+  spaces,
+  current,
+  workspaceId,
+  accountName,
+}: {
+  spaces: ReturnType<typeof useWorkspaces>;
+  current?: Workspace;
+  workspaceId?: string;
+  accountName?: string;
+}) {
+  const [dirty, setDirty] = useState(false);
   const id = current?.id;
   const next = id ? stacksHref(id) : workspaceId ? stacksHref(workspaceId) : "/stacks";
   const newDoc = useNewDoc(id);
@@ -67,6 +87,8 @@ export function StacksHome({
       workspaces={spaces.data ?? []}
       accountName={accountName}
       location="Stacks"
+      unsavedChanges={dirty}
+      leaveMessage={DRAFT_LEAVE_MESSAGE}
       onNewDoc={() => newDoc.mutate()}
       newDocPending={newDoc.isPending}
     >
@@ -97,7 +119,14 @@ export function StacksHome({
             </Link>
           </div>
         ) : (
-          <WorkspaceSources workspace={current} />
+          <>
+            <PasteTextSource
+              workspaceId={current.id}
+              onDirty={setDirty}
+              blocked={newDoc.isPending}
+            />
+            <WorkspaceSources workspace={current} />
+          </>
         )}
       </div>
     </WorkspaceFrame>

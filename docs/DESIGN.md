@@ -203,6 +203,8 @@ One source on its own page (`/stacks/<id>`), in its workspace's frame with Stack
 ### Stacks table
 A plain `<table>` with `--q-surface-1` background, a `--q-surface-3` header row, 1px row dividers, and the selected row in `--q-accent-surface`. Status column: plain text, except "may be stale", which uses the stale colour with a dot.
 
+Above the table, **Paste text** (primary) opens a form with a **Title** and a **Source text** field (see Text fields), then **Add source** (primary) and **Cancel** (secondary). Cancel asks before dropping a draft. Leaving by the rail, the workspace switcher, **New doc** or the account menu with a draft asks first with the browser's confirm ("You have a source draft that isn't added yet. Leave Stacks without adding it?"); cancelling keeps the draft.
+
 ## Logo
 
 A ring with a ribbon bookmark tilted 45°. The ribbon is the Q's tail and cuts a gap into the ring where it crosses. Files are in [design/](design/):
