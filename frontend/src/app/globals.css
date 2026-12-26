@@ -68,6 +68,12 @@
   /* Status colours chosen for light so far. */
   --q-destructive: #b42318;
   --q-destructive-line: #f2cfcf;
+  --q-inserted: #0a6b3b;
+  --q-inserted-surface: #e8f6ee;
+  --q-inserted-line: #9bd3b0;
+  --q-deleted: #b42318;
+  --q-deleted-surface: #fdecec;
+  --q-deleted-line: #d97b73;
 }
 
 @theme inline {

@@ -147,6 +147,25 @@ describe("globals.css", () => {
     }
   });
 
+  it("gives diff text readable contrast in both themes", () => {
+    // 4.5:1 on the ground, on its own surface and on the callout surface.
+    for (const decls of [rootDecls, lightDecls]) {
+      for (const status of ["inserted", "deleted"]) {
+        const text = decls.get(`--q-${status}`);
+        for (const background of ["--q-ground", `--q-${status}-surface`, "--q-surface-3"]) {
+          const fill = decls.get(background);
+          expect(text && fill && contrast(text, fill), `${status}: ${text} on ${fill}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it("defines the diff colours for the light theme", () => {
+    for (const token of ["inserted", "deleted"].flatMap((s) => [`--q-${s}`, `--q-${s}-surface`, `--q-${s}-line`])) {
+      expect(lightStatusTokens.has(token), token).toBe(true);
+    }
+  });
+
   it("declares every light token on [data-theme=light]", () => {
     for (const [token, value] of lightTokens) {
       expect(lightDecls.get(token), token).toBe(value);

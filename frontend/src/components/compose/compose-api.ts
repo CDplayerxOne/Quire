@@ -1,5 +1,5 @@
-import type { TextBlock } from "@/components/docs/docs-api";
-import { ApiError, apiEventStream } from "@/lib/api";
+import type { Doc, TextBlock } from "@/components/docs/docs-api";
+import { ApiError, apiEventStream, apiFetch } from "@/lib/api";
 
 /*
  * Compose sessions and the changes they propose, as the API serves them
@@ -172,4 +172,42 @@ const KIND_LABELS: Record<ChangeKind, string> = {
 /** A change's kind as the interface names it, in lower case ("Change 1: edit text"). */
 export function changeKindLabel(kind: ChangeKind): string {
   return KIND_LABELS[kind];
+}
+
+/** A session and every change it proposed, as `GET /compose/sessions/{id}` serves it. */
+export interface ComposeSessionDetail {
+  session: ComposeSession;
+  changes: ProposedChange[];
+}
+
+/** What accepting a change returns: the doc with the change applied, and the change. */
+export interface AcceptResult {
+  doc: Doc;
+  change: ProposedChange;
+}
+
+/**
+ * Accepts a change on the doc `revision` the client last saw. Any other
+ * revision is refused with 409 (the doc changed); so is a change that no
+ * longer fits or was already decided.
+ */
+export function acceptChange(changeId: string, revision: number): Promise<AcceptResult> {
+  return apiFetch<AcceptResult>(`/compose/changes/${segment(changeId)}/accept`, {
+    method: "POST",
+    json: { revision },
+  });
+}
+
+/** Rejects a change. The doc is left as it is. */
+export function rejectChange(changeId: string): Promise<ProposedChange> {
+  return apiFetch<ProposedChange>(`/compose/changes/${segment(changeId)}/reject`, {
+    method: "POST",
+  });
+}
+
+export function getComposeSession(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<ComposeSessionDetail> {
+  return apiFetch<ComposeSessionDetail>(`/compose/sessions/${segment(sessionId)}`, { signal });
 }

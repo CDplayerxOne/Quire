@@ -150,8 +150,15 @@ test.describe("Compose", () => {
     // Compose never writes to the doc by itself.
     await expect(page.getByText("A paragraph long enough")).toBeVisible();
 
+    // Two changes are still pending, so closing asks first.
+    const asked: string[] = [];
+    page.once("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void dialog.accept();
+    });
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
+    expect(asked).toEqual(["Close Compose? Changes you haven't accepted won't be shown again."]);
     await expect(toggle).toBeFocused();
   });
 
