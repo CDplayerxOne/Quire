@@ -62,7 +62,9 @@ export function AskPanel({ doc, ask, onClose, onReloadDoc, promote }: AskPanelPr
     textarea.current?.focus();
   }, []);
 
-  const canSend = !ask.running && question.trim() !== "";
+  // A promote that lands closes the thread, so no question starts meanwhile.
+  const promoting = (promote?.pendingIndex ?? null) !== null;
+  const canSend = !ask.running && !promoting && question.trim() !== "";
   const followUp = ask.turns.length > 0;
 
   async function send() {
