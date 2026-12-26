@@ -17,13 +17,13 @@ event: content_block_start
 data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"message\": \"I tightened a few lines.\", \"changes\": [{\"kind\": \"edit_text\", \"block_id\": \"0b6e1f2a-0000-4000-8000-0000000000ff\", \"quote\": \"Quire keeps your sources\", \"replacement\": \"Quire holds your sources\", \"summary\": \"Wording"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"message\": \"I tightened a few lines.\", \"changes\": [{\"kind\": \"edit_text\", \"block_id\": \"0b6e1f2a-0000-4000-8000-0000000000ff\", \"quote\": \"Quire keeps your sources\", \"replacement\": \"Quire holds your sources\", \"sources\": [], \"summary\": \"Wording"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" changed\"}, {\"kind\": \"edit_text\", \"block_id\": \"0b6e1f2a-0000-4000-8000-000000000001\", \"quote\": \"This sentence isn't in the doc.\", \"replacement\": \"Nor is this one.\", \"summary\": \"Sentence replaced\"}, {\"kind\": \"delete_block\", \"b"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" changed\"}, {\"kind\": \"edit_text\", \"block_id\": \"0b6e1f2a-0000-4000-8000-000000000001\", \"quote\": \"This sentence isn't in the doc.\", \"replacement\": \"Nor is this one.\", \"sources\": [], \"summary\": \"Sentence replaced\"}, {\"kind\": \"delete_block\", \"b"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lock_id\": \"0b6e1f2a-0000-4000-8000-0000000000ff\", \"summary\": \"Block removed\"}, {\"kind\": \"insert_block\", \"after_block_id\": \"0b6e1f2a-0000-4000-8000-0000000000ff\", \"markdown\": \"A new paragraph.\", \"summary\": \"Paragraph added\"}]}"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lock_id\": \"0b6e1f2a-0000-4000-8000-0000000000ff\", \"summary\": \"Block removed\"}, {\"kind\": \"insert_block\", \"after_block_id\": \"0b6e1f2a-0000-4000-8000-0000000000ff\", \"markdown\": \"A new paragraph.\", \"sources\": [], \"summary\": \"Paragraph added\"}]}"}}
 
 event: content_block_stop
 data: {"type":"content_block_stop","index":1}

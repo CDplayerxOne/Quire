@@ -20,10 +20,10 @@ event: content_block_delta
 data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"message\": \"I shortened the intro, added a Compose section and removed the chart.\", \"changes\": [{\"kind\": \"edit_text\", \"block_id\": \"0b6e1f2a-0000-4000-8000-000000000001\", \"quote\": \"It has many, many features, "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"described here at length.\", \"replacement\": \"It builds read-first docs from them.\", \"summary\": \"Intro shortened\"}, {\"kind\": \"insert_block\", \"after_block_id\": \"0b6e1f2a-0000-4000-8000-000000000002\", \"markdown\": "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"described here at length.\", \"replacement\": \"It builds read-first docs from them.\", \"sources\": [], \"summary\": \"Intro shortened\"}, {\"kind\": \"insert_block\", \"after_block_id\": \"0b6e1f2a-0000-4000-8000-000000000002\", \"markdown\": "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"## Compose\\n\\nCompose proposes changes you accept or reject.\", \"summary\": \"Compose section added\"}, {\"kind\": \"delete_block\", \"block_id\": \"0b6e1f2a-0000-4000-8000-000000000003\", \"summary\": \"Chart removed\"}]}"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"## Compose\\n\\nCompose proposes changes you accept or reject.\", \"sources\": [], \"summary\": \"Compose section added\"}, {\"kind\": \"delete_block\", \"block_id\": \"0b6e1f2a-0000-4000-8000-000000000003\", \"summary\": \"Chart removed\"}]}"}}
 
 event: content_block_stop
 data: {"type":"content_block_stop","index":1}

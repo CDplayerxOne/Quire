@@ -224,7 +224,13 @@ def test_a_fallback_model_is_recorded_as_the_one_that_wrote_the_change(
     output = {
         "message": "Added one.",
         "changes": [
-            {"kind": "insert_block", "after_block_id": B2, "markdown": "New.", "summary": "Added"}
+            {
+                "kind": "insert_block",
+                "after_block_id": B2,
+                "markdown": "New.",
+                "sources": [],
+                "summary": "Added",
+            }
         ],
     }
     recorder.queue(
@@ -448,6 +454,7 @@ def test_unusable_changes_are_dropped(ada: Person, recorder: ClaudeRecorder) -> 
                 "block_id": B2,
                 "quote": "in the margin",
                 "replacement": "beside the text",
+                "sources": [],
                 "summary": "Wording changed",
             },
             # Dropped: "many" occurs twice, so it's ambiguous.
@@ -456,6 +463,7 @@ def test_unusable_changes_are_dropped(ada: Person, recorder: ClaudeRecorder) -> 
                 "block_id": B1,
                 "quote": "many",
                 "replacement": "lots of",
+                "sources": [],
                 "summary": "Ambiguous",
             },
             # Dropped: not in the doc.
@@ -464,6 +472,7 @@ def test_unusable_changes_are_dropped(ada: Person, recorder: ClaudeRecorder) -> 
                 "block_id": B1,
                 "quote": "Not in the doc.",
                 "replacement": "x",
+                "sources": [],
                 "summary": "Missing quote",
             },
             # Dropped: an image block has no text to edit.
@@ -472,6 +481,7 @@ def test_unusable_changes_are_dropped(ada: Person, recorder: ClaudeRecorder) -> 
                 "block_id": B3,
                 "quote": "A chart",
                 "replacement": "x",
+                "sources": [],
                 "summary": "Image edit",
             },
             # Dropped: unknown and malformed block ids.
@@ -481,12 +491,19 @@ def test_unusable_changes_are_dropped(ada: Person, recorder: ClaudeRecorder) -> 
                 "kind": "insert_block",
                 "after_block_id": str(uuid.uuid4()),
                 "markdown": "New.",
+                "sources": [],
                 "summary": "Unknown anchor",
             },
             # Dropped: an empty summary fails validation.
             {"kind": "delete_block", "block_id": B3, "summary": "  "},
             # Kept: null means at the top.
-            {"kind": "insert_block", "after_block_id": None, "markdown": "Top.", "summary": "Top"},
+            {
+                "kind": "insert_block",
+                "after_block_id": None,
+                "markdown": "Top.",
+                "sources": [],
+                "summary": "Top",
+            },
         ],
     }
     recorder.queue(text_stream(json.dumps(output)))
@@ -528,7 +545,13 @@ def test_no_changes_is_an_answer(ada: Person, recorder: ClaudeRecorder) -> None:
 def test_more_than_ten_changes_keeps_the_first_ten(ada: Person, recorder: ClaudeRecorder) -> None:
     doc = new_doc(ada)
     changes = [
-        {"kind": "insert_block", "after_block_id": B2, "markdown": f"P{i}.", "summary": f"P{i}"}
+        {
+            "kind": "insert_block",
+            "after_block_id": B2,
+            "markdown": f"P{i}.",
+            "sources": [],
+            "summary": f"P{i}",
+        }
         for i in range(12)
     ]
     recorder.queue(text_stream(json.dumps({"message": "Many.", "changes": changes})))

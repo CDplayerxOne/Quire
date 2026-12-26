@@ -45,14 +45,18 @@ Changes you can propose, at most {MAX_CHANGES}, in reading order:
 - edit_text: replace a range of one text block. block_id names the block. quote is \
 text copied exactly, character for character, from that block's markdown, long \
 enough to occur only once in it. replacement is the markdown to put in its place \
-(empty to remove the text).
+(empty to remove the text). sources lists the refs of the chunks the new text draws \
+on, empty if none.
 - insert_block: add a new text block. after_block_id names the block it goes after, \
-or null for the top of the doc. markdown is its content.
+or null for the top of the doc. markdown is its content. sources lists the refs of \
+the chunks it draws on, empty if none.
 - delete_block: remove the block named by block_id.
 
 Give each change a summary of a few words, under 100 characters and in sentence \
 case, saying what it does (for example "Intro shortened"). Prefer small, focused \
 edits to rewriting a whole block. If nothing should change, propose no changes.
+
+In sources, use only the refs given to you with the material. Never invent a ref.
 
 Reply in the JSON the schema describes: message is one or two sentences to the user \
 saying what you proposed and why, and changes is the list."""
@@ -73,6 +77,9 @@ def _kind(name: str) -> dict[str, Any]:
 
 
 _STRING = {"type": "string"}
+# The chunk refs a change draws on. No maxItems: structured outputs don't take
+# array constraints, so the cap is applied when the change is read.
+_REFS = {"type": "array", "items": _STRING}
 
 OUTPUT_SCHEMA: dict[str, Any] = _object(
     {
@@ -87,6 +94,7 @@ OUTPUT_SCHEMA: dict[str, Any] = _object(
                             "block_id": _STRING,
                             "quote": _STRING,
                             "replacement": _STRING,
+                            "sources": _REFS,
                             "summary": _STRING,
                         }
                     ),
@@ -96,6 +104,7 @@ OUTPUT_SCHEMA: dict[str, Any] = _object(
                             # No `nullable`: the API rejects keywords outside JSON Schema.
                             "after_block_id": {"anyOf": [_STRING, {"type": "null"}]},
                             "markdown": _STRING,
+                            "sources": _REFS,
                             "summary": _STRING,
                         }
                     ),
