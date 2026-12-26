@@ -7,9 +7,10 @@ import { useId, useRef, useState, type FormEvent } from "react";
 
 import { FieldError } from "@/components/auth/FieldError";
 import { TextField } from "@/components/auth/TextField";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 
+import { buildHref } from "./build-api";
 import {
   createWorkspace,
   docHref,
@@ -117,6 +118,15 @@ function WorkspaceDocs({
       location="Docs"
       onNewDoc={() => newDoc.mutate()}
       newDocPending={newDoc.isPending}
+      actions={
+        // Phones are read-only (SPEC §4), so the build isn't offered there.
+        <Link
+          href={buildHref(current.id)}
+          className={buttonVariants({ variant: "secondary", className: "max-sm:hidden" })}
+        >
+          Build a doc
+        </Link>
+      }
     >
       <Column>
         <h1 className="text-[34px] leading-[1.05] font-semibold tracking-[-0.02em] text-fg sm:text-5xl">
@@ -128,7 +138,7 @@ function WorkspaceDocs({
         ) : docs.isError ? (
           <LoadFailed onRetry={() => void docs.refetch()} />
         ) : docs.data.length === 0 ? (
-          <p className="text-body">No docs yet. Start one with New doc.</p>
+          <p className="text-body">No docs yet. Build one from Stacks, or start one with New doc.</p>
         ) : (
           <ul className="flex flex-col border-t border-line">
             {docs.data.map((doc) => (

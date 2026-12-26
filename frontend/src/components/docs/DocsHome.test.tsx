@@ -120,7 +120,17 @@ describe("DocsHome", () => {
     serveWorkspaces();
     serveDocs("w1", []);
     renderWithQuery(<DocsHome />);
-    expect(await screen.findByText("No docs yet. Start one with New doc.")).toBeVisible();
+    expect(await screen.findByText("No docs yet. Build one from Stacks, or start one with New doc.")).toBeVisible();
+  });
+
+  it("links to Build a doc in the workspace", async () => {
+    serveWorkspaces();
+    serveDocs("w2", []);
+    renderWithQuery(<DocsHome workspaceId="w2" />);
+
+    const link = await screen.findByRole("link", { name: "Build a doc" });
+    expect(link).toHaveAttribute("href", "/docs/new?workspace=w2");
+    expect(within(screen.getByRole("banner")).getByRole("link", { name: "Build a doc" })).toBe(link);
   });
 
   it("New doc creates a blank doc and opens it in edit mode", async () => {
@@ -141,7 +151,7 @@ describe("DocsHome", () => {
       }),
     );
     const { queryClient } = renderWithQuery(<DocsHome />);
-    await screen.findByText("No docs yet. Start one with New doc.");
+    await screen.findByText("No docs yet. Build one from Stacks, or start one with New doc.");
 
     await userEvent.click(screen.getByRole("button", { name: "New doc" }));
 
@@ -159,7 +169,7 @@ describe("DocsHome", () => {
       ),
     );
     renderWithQuery(<DocsHome />);
-    await screen.findByText("No docs yet. Start one with New doc.");
+    await screen.findByText("No docs yet. Build one from Stacks, or start one with New doc.");
     await userEvent.click(screen.getByRole("button", { name: "New doc" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't create a doc. Check your connection and try again.",
@@ -177,7 +187,7 @@ describe("DocsHome", () => {
       ),
     );
     renderWithQuery(<DocsHome workspaceId="w1" />);
-    await screen.findByText("No docs yet. Start one with New doc.");
+    await screen.findByText("No docs yet. Build one from Stacks, or start one with New doc.");
     await userEvent.click(screen.getByRole("button", { name: "New doc" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Your session ended. Sign in again.");
