@@ -120,7 +120,7 @@ def text_stream(
     text: str,
     *,
     stop_reason: str = "end_turn",
-    model: str = "claude-opus-5-5",
+    model: str = "claude-opus-5-6",
     fallback_from: str | None = None,
 ) -> httpx2.Response:
     """A streamed reply whose one text block is `text`, in the API's documented event shape.
