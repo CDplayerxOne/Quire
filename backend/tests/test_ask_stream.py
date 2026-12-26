@@ -164,7 +164,7 @@ def test_streams_progress_text_then_a_cited_answer(
             expected_citation(sources[0], 0, 1),
             expected_citation(sources[1], 0, 2),
         ],
-        "model": "claude-opus-5-5",
+        "model": "claude-opus-5-6",
     }
     assert streamed == "".join(segment["text"] for segment in done["segments"])
     assert len(recorder.requests) == 1

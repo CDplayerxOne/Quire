@@ -155,7 +155,7 @@ def test_writing_is_reported_once_for_several_text_blocks() -> None:
             blocks_stream(
                 ("thinking",),
                 ("text", ["# A\n"]),
-                ("fallback", "claude-opus-5-5", "claude-opus-4-8"),
+                ("fallback", "claude-opus-5-6", "claude-opus-4-8"),
                 ("text", ["b"]),
             )
         ),
