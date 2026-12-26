@@ -23,14 +23,23 @@ Each file holds one HTTP response:
 | `stream_refusal.sse` | the same, declined before any output | 200, `message_delta` with `stop_reason: "refusal"` and `stop_details` |
 | `stream_overloaded.sse` | the same, overloaded mid-stream | 200, one text delta, then an `error` event (`overloaded_error`) |
 | `stream_fallback.sse` | the same with `fallbacks`, declined mid-stream and finished by the fallback model | 200, a text delta, a `fallback` block (`content_block_start`/`stop`, no deltas), then the fallback model's text and `usage.iterations` |
+| `stream_compose.sse` | `POST /v1/messages` with `stream: true` and `output_config.format` (Compose) | 200, a thinking block, then the structured JSON in three text deltas: one `edit_text`, one `insert_block`, one `delete_block`, `end_turn` |
+| `stream_compose_unusable.sse` | the same | 200, structured JSON whose changes name unknown block ids or quote text the doc doesn't have, `end_turn` |
+| `stream_compose_max_tokens.sse` | the same, cut off | 200, the start of the JSON, then `stop_reason: "max_tokens"` |
 
 The `.sse` files hold the raw event stream, byte for byte; `tests/claude_fakes.py`
 serves them with `content-type: text/event-stream`. Their events follow the API's
 documented streaming shape (`message_start`, `content_block_start`,
 `content_block_delta`, `content_block_stop`, `message_delta`, `message_stop`,
-with `ping` and `error` events where the API sends them). On `claude-opus-5-5`
+with `ping` and `error` events where the API sends them). On `claude-opus-5-6`
 thinking is always on and its text is omitted by default, so a reply starts with
 an empty `thinking` block that carries only a `signature_delta`.
+
+The `stream_compose*.sse` files are synthetic: they were written in the
+API's documented streaming shape, not recorded, because no real key is used to
+build them. Their block ids match the doc that `tests/test_compose.py` creates.
+`tests/claude_fakes.py`'s `text_stream()` builds other one-off structured
+replies (invalid JSON, `schema_enforcement_failed`) in the same shape.
 
 ## Recording a fixture
 
