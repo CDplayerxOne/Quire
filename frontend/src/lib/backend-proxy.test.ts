@@ -176,7 +176,7 @@ describe("proxyToBackend", () => {
     [["chats", "1"]],
     [["health"]],
     [[]],
-  ])("refuses paths outside me, workspaces and docs: %j", async (segments) => {
+  ])("refuses paths outside me, workspaces, docs and stacks: %j", async (segments) => {
     const { deps, fetchMock, getToken } = setup();
     const response = await proxyToBackend(
       browserRequest(`/${segments.join("/")}`),
@@ -189,6 +189,19 @@ describe("proxyToBackend", () => {
     expect(getToken).not.toHaveBeenCalled();
   });
 
+  it.each(["GET", "POST", "DELETE"])("forwards %s to a Stacks source", async (method) => {
+    const { deps, fetchMock } = setup();
+    const response = await proxyToBackend(
+      browserRequest("/stacks/s1", { method }),
+      ["stacks", "s1"],
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    expect(forwarded(fetchMock).url).toBe(`${API}/stacks/s1`);
+    expect(forwarded(fetchMock).init.method).toBe(method);
+  });
+
   it.each([
     [["docs", ".."]],
     [["docs", "."]],
@@ -197,6 +210,8 @@ describe("proxyToBackend", () => {
     [["docs", "a/../../files"]],
     [["docs", "a\\b"]],
     [["me", "x", ".."]],
+    [["stacks", "..", "files"]],
+    [["stacks", "s1/../../chats"]],
   ])("refuses dot segments and encoded slashes: %j", async (segments) => {
     const { deps, fetchMock } = setup();
     const response = await proxyToBackend(browserRequest("/docs/x"), segments, deps);
