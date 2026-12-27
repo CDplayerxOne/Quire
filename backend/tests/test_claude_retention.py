@@ -160,8 +160,8 @@ def test_every_client_has_the_fallback() -> None:
         claude_models.OPUS,
         OPUS_5_5,
     ]
-    # The request sent again keeps the call's own timeout.
-    assert recorder.requests[1].headers["x-stainless-timeout"] == "5.0"
+    # The request sent again keeps the client's own timeout.
+    assert [request.extensions["timeout"]["read"] for request in recorder.requests] == [5.0, 5.0]
 
 
 def test_the_retry_is_logged_without_the_key_or_prompt(
