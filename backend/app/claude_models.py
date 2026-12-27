@@ -5,7 +5,9 @@ names, so moving a feature to another model is a one-line change. Claude ids
 are the exact strings the Claude API takes, with no date suffix.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Literal
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -13,6 +15,14 @@ Effort = Literal["low", "medium", "high", "xhigh", "max"]
 OPUS = "claude-opus-5-6"
 SONNET = "claude-sonnet-5-5"
 HAIKU = "claude-haiku-5-5"
+
+# Opus 5.6 needs Anthropic to keep requests for 30 days, so Claude refuses every
+# Opus 5.6 request from an organization or workspace under zero data retention.
+# When it does, the request is sent once more on the model here, which has no
+# such requirement (app/services/claude_retention.py). Opus 5.5 will be retired
+# at some point; then this needs a new fallback, or the refusal its own message.
+OPUS_5_5 = "claude-opus-5-5"
+RETENTION_FALLBACKS: Mapping[str, str] = MappingProxyType({OPUS: OPUS_5_5})
 
 
 @dataclass(frozen=True)

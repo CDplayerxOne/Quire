@@ -99,6 +99,10 @@ Quire calls Claude with each user's own API key (bring your own key). The backen
 
 All three need sign-in. Keys are never returned, logged or stored in plain text, and validation errors on these routes don't repeat the request body. Don't set `ANTHROPIC_LOG=debug` in production: the SDK then logs request details.
 
+### Keys under zero data retention
+
+Opus 5.6 needs Anthropic to keep requests for 30 days, so Claude answers every Opus 5.6 request from an organization or workspace under zero data retention with a 400 `invalid_request_error` ("... must have data retention enabled"). Every client `make_client` builds carries `RetentionFallbackMiddleware` (`app/services/claude_retention.py`), which sends that `POST /v1/messages` once more on the model in `RETENTION_FALLBACKS` (`app/claude_models.py`: Opus 5.5), changing nothing but the model. So chat and Compose fall back without code of their own, as will any call built on that client (the Ask and doc build calls are), and Compose records the model that answered: Opus 5.5, or a server-side fallback after it. Only that refusal is retried: the API gives it no error code yet, so it's told apart by its type and a message that mentions data retention. Any other 400, a model without a fallback, or a second refusal from Opus 5.5 shows the usual "Claude couldn't answer this request. Try again." The retry is logged at info with Claude's request id. Nothing remembers which keys need it, so each request from such a key tries Opus 5.6 first, and an SDK retry of the Opus 5.5 request (429, 5xx) repeats the refused one too.
+
 ### Encryption keys
 
 Saved keys are encrypted with [Fernet](https://cryptography.io/en/latest/fernet/) under the keys in `API_KEY_ENCRYPTION_KEYS`, a comma-separated list with the newest first. Without it (or with a value that isn't a Fernet key), saving a key answers `503` ("Saving API keys isn't set up on this server.") and the log says which setting is wrong. Generate a key with:
