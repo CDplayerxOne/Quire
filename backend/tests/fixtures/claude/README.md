@@ -17,6 +17,8 @@ Each file holds one HTTP response:
 | `error_billing.json` | any, from an account with a billing problem | 402 `billing_error` |
 | `error_rate_limit.json` | any, over the key's rate limit | 429 `rate_limit_error` |
 | `error_overloaded.json` | any, while the API is overloaded | 529 `overloaded_error` |
+| `error_data_retention.json` | `POST /v1/messages` naming a model that needs 30-day retention, from an organization under zero data retention | 400 `invalid_request_error` saying data retention must be enabled |
+| `error_invalid_request.json` | `POST /v1/messages` with a malformed body | 400 `invalid_request_error` for a missing field |
 | `message_title.json` | `POST /v1/messages` (a chat title) | 200, a `thinking` block (display omitted) and a `text` block |
 | `message_refusal.json` | `POST /v1/messages`, declined by a safety classifier | 200, `stop_reason: "refusal"`, empty `content` |
 | `stream_reply.sse` | `POST /v1/messages` with `stream: true` | 200, server-sent events: a thinking block, three text deltas, `end_turn` |
@@ -54,7 +56,7 @@ curl -sS -D headers.txt "https://api.anthropic.com/v1/models?limit=1" \
 unset ANTHROPIC_API_KEY
 ```
 
-For the 401, send a made-up key. The 402, 403, 429 and 529 bodies are hard to
+For the 401, send a made-up key. The 400, 402, 403, 429 and 529 bodies are hard to
 produce on demand; their shape is the API's documented error format
 (`{"type": "error", "error": {"type": ..., "message": ...}, "request_id": ...}`).
 
