@@ -79,11 +79,22 @@ def make_client(
 
     Pass http_client only to swap the transport (tests); it should be an
     anthropic.DefaultHttpxClient so the SDK's timeouts and limits still apply.
+    A message request that Opus 5.6 refuses because the key's organization is
+    under zero data retention is sent once more on Opus 5.5 (claude_retention.py).
     """
     if not api_key:
         # An empty key would let the SDK fall back to the environment's credentials.
         raise ValueError("make_client needs the user's API key")
-    return anthropic.Anthropic(api_key=api_key, http_client=http_client)
+    # Imported here, not at the top, so branches that change the top-level
+    # imports merge without conflicts.
+    from .claude_retention import RetentionFallbackMiddleware
+
+    return anthropic.Anthropic(
+        api_key=api_key,
+        http_client=http_client,
+        # Every feature's requests, so none needs its own retry for zero-retention keys.
+        middleware=[RetentionFallbackMiddleware()],
+    )
 
 
 def get_claude_client_factory() -> ClaudeClientFactory:

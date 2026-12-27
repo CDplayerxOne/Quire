@@ -109,6 +109,7 @@ A change is ready for review when:
 ### AI and Claude API
 
 - Use the **Claude API** through the official SDK. Keep model IDs in **one config module** (`backend/app/claude_models.py`, embedding models included), never scattered through the code. Current models: `claude-opus-5-6`, `claude-sonnet-5-5`, `claude-haiku-5-5`.
+- **Zero-retention keys:** Opus 5.6 refuses keys from organizations under zero data retention, so every client from `make_client` retries that refusal once on Opus 5.5 (`RETENTION_FALLBACKS` in `claude_models.py`, `services/claude_retention.py`). Build new Claude calls on `make_client`'s client so they get it too.
 - **Bring your own key:** encrypt users' API keys at rest, never log them, and never send them back to the client after they're saved.
 - **Compose** never writes to a doc directly. It produces `ProposedChange`s the user accepts or rejects, and each accepted change records its prompt in version history.
 - **Ask** threads are read-only. Their only write action is **Promote**, which creates a proposed change.

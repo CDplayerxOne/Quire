@@ -56,9 +56,11 @@ curl -sS -D headers.txt "https://api.anthropic.com/v1/models?limit=1" \
 unset ANTHROPIC_API_KEY
 ```
 
-For the 401, send a made-up key. The 400, 402, 403, 429 and 529 bodies are hard to
+For the 401, send a made-up key. The 402, 403, 429 and 529 bodies are hard to
 produce on demand; their shape is the API's documented error format
 (`{"type": "error", "error": {"type": ..., "message": ...}, "request_id": ...}`).
+So is the data retention 400, which needs an organization under zero data
+retention; its message is the one the API's errors page documents.
 
 For a streamed fixture, `POST /v1/messages` with `"stream": true` and save the
 body as it arrives (`curl -N ... > body.sse`).
